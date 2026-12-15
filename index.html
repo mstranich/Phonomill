@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Earforge: speech to text on your device</title>
+<style>@font-face{font-family:Recursive;src:url(/assets/recursive.ttf);font-weight:300 900;font-display:swap}</style>
+<style>
+  :root {
+    --paper: #f1f2f4; --card: #ffffff; --ink: #202326; --graphite: #5f6670; --rule: #d9dce1;
+    --tape: #2b59c3; --tape-soft: #e4ebf8; --signal: #d33a2c; --on-tape: #ffffff;
+    --spk0: #2b59c3; --spk1: #b45309; --spk2: #0f766e; --spk3: #7c3aed; --spk4: #be185d; --spk5: #4d7c0f;
+    --font: "Recursive", ui-sans-serif, system-ui, sans-serif;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #121417; --card: #1a1d21; --ink: #e8eaed; --graphite: #9aa1ab; --rule: #2c3036;
+      --tape: #7fa2f0; --tape-soft: #1f2a40; --signal: #f0675a; --on-tape: #0d1424;
+      --spk0: #7fa2f0; --spk1: #f0a350; --spk2: #4fc4b4; --spk3: #b69cf5; --spk4: #f07fb4; --spk5: #a3c95a; }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 15px/1.5 var(--font); }
+  button, select, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--tape); outline-offset: 2px; }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+  @media (min-width: 1500px) { .wrap { max-width: none; padding: 0 32px; } } /* the whole width: room for the transcript's columns */
+
+  /* header */
+  .top { display: flex; align-items: flex-end; gap: 16px; padding: 28px 0 14px; flex-wrap: wrap; }
+  .top h1 { margin: 0; font-size: 30px; line-height: 1.1; font-weight: 750; letter-spacing: -0.015em;
+    font-variation-settings: "CASL" 0.6; }
+  .top p { margin: 6px 0 0; color: var(--graphite); max-width: 56ch; }
+  .engine { margin-left: auto; text-align: right; display: flex; gap: 8px; align-items: center; }
+  .engine .measure { background: none; border: 1px solid transparent; border-radius: 999px; padding: 7px 12px; cursor: pointer; color: var(--graphite); }
+  .engine .measure:hover { border-color: var(--rule); }
+  .engine .measure[aria-pressed="true"] { color: var(--ink); border-color: var(--rule); background: var(--card); }
+  .engine button { background: var(--card); border: 1px solid var(--rule); border-radius: 999px; padding: 7px 14px;
+    cursor: pointer; display: inline-flex; gap: 10px; align-items: baseline; }
+  .engine button:hover { border-color: var(--graphite); }
+  .engine b { font-weight: 650; }
+  .engine span { color: var(--tape); }
+  .loading { height: 3px; background: var(--rule); border-radius: 2px; overflow: hidden; }
+  .loading > div { height: 100%; width: 0; background: var(--tape); transition: width .2s; }
+  .loading.done { visibility: hidden; }
+  #modelStatus { color: var(--graphite); font-size: 13px; margin: 6px 0 0; min-height: 20px; }
+  #modelStatus .err, .err { color: var(--signal); }
+
+  /* the deck: sources, the tape, transport */
+  .deck { margin-top: 14px; }
+  .sources { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .btn { border: 1px solid var(--rule); background: var(--card); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  .btn:hover:not(:disabled) { border-color: var(--graphite); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.listen { background: var(--ink); color: var(--paper); border-color: var(--ink); font-weight: 600;
+    display: inline-flex; gap: 8px; align-items: center; }
+  .btn.listen::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--signal); }
+  .btn.listen.on { background: var(--signal); border-color: var(--signal); color: #fff; }
+  .btn.listen.on::before { background: #fff; border-radius: 1px; }
+  .sources .spacer { flex: 1; }
+  .media { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .picker { position: relative; display: inline-block; }
+  .picker-btn { display: inline-flex; align-items: center; gap: 8px; max-width: 18em; padding: 7px 10px 7px 12px; text-align: left; }
+  .picker-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .picker-btn::after { content: ""; flex: none; width: 6px; height: 6px; border: solid var(--graphite); border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-2px) rotate(45deg); }
+  .picker-list { position: absolute; left: 0; top: calc(100% + 4px); z-index: 6; min-width: 100%; width: max-content; max-width: min(380px, calc(100vw - 32px));
+    max-height: min(60vh, 420px); overflow: auto; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius);
+    padding: 4px; box-shadow: 0 8px 28px rgb(0 0 0 / .14); outline: none; }
+  .picker-group { font-size: 12px; color: var(--graphite); padding: 8px 10px 2px; }
+  .picker-sep { border-top: 1px solid var(--rule); margin: 4px 6px; }
+  .picker-opt { padding: 6px 10px; border-radius: 6px; cursor: pointer; display: flex; gap: 10px; justify-content: space-between; }
+  .picker-opt small { color: var(--graphite); font-size: 12px; }
+  .picker-opt.active { background: var(--tape-soft); }
+  .picker-opt[aria-selected="true"] { font-weight: 600; }
+  .picker-opt.action { color: var(--tape); }
+  .toggle { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; background: var(--card); }
+  .toggle label { display: block; cursor: pointer; }
+  .toggle label + label span { border-left: 1px solid var(--rule); }
+  .toggle input { position: absolute; opacity: 0; pointer-events: none; }
+  .toggle span { display: block; padding: 7px 12px; color: var(--graphite); }
+  .toggle input:checked + span { background: var(--tape-soft); color: var(--ink); }
+  .toggle input:focus-visible + span { outline: 2px solid var(--tape); outline-offset: -2px; }
+  .toggle input:disabled + span { opacity: .45; cursor: default; }
+  .media .toggle span { padding: 6px 10px; font-size: 13px; }
+  .source-note { color: var(--graphite); font-size: 13px; margin: 6px 0 0; min-height: 1.5em; }
+  .opts { position: relative; }
+  .opts summary { list-style: none; cursor: pointer; border: 1px solid var(--rule); background: var(--card); border-radius: 8px; padding: 7px 12px;
+    color: var(--graphite); font-size: 13px; white-space: nowrap; }
+  .opts summary::-webkit-details-marker { display: none; }
+  .opts summary:hover { border-color: var(--graphite); }
+  .opts-label { color: var(--ink); }
+  .opts[open] summary { border-color: var(--tape); }
+  .opts .pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; width: min(340px, calc(100vw - 32px)); background: var(--card);
+    border: 1px solid var(--rule); border-radius: var(--radius); padding: 14px 16px; box-shadow: 0 8px 28px rgb(0 0 0 / .14);
+    display: grid; gap: 10px; }
+  .opts .pop > label { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; color: var(--graphite); }
+  .opts .pop > label.check { justify-content: flex-start; align-items: flex-start; color: var(--ink); }
+  .opts .pop > label.check input { margin-top: 3px; }
+  .opts small { display: block; color: var(--graphite); font-size: 12px; }
+  .opts h3 { font-size: 13px; font-weight: 650; margin: 4px 0 4px; }
+  .opts .note { color: var(--graphite); font-size: 12px; margin: 0 0 6px; }
+  .opts #voicesBox { border-top: 1px solid var(--rule); padding-top: 8px; }
+  select { background: var(--card); border: 1px solid var(--rule); border-radius: 8px; padding: 6px 8px; }
+
+  .tape { position: relative; margin-top: 12px; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); }
+  #tape { display: block; width: 100%; height: 64px; font-family: var(--font); touch-action: none; }
+  #tape[tabindex="0"] { cursor: pointer; }
+  .tape .hint { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 0 16px; text-align: center;
+    color: var(--graphite); pointer-events: none; }
+  .transport { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 8px; min-height: 34px; }
+  .transport .btn { padding: 5px 12px; }
+  #status { color: var(--graphite); font-size: 13px; }
+  #status .again, #modelStatus .again { background: none; border: 0; padding: 0; color: var(--tape); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .speed { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--graphite); }
+  .speed select { padding: 4px 6px; }
+
+  /* transcript + readout */
+  .main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; margin: 22px 0 40px; align-items: start; }
+  /* on a big enough window the page is one screen: the transcript takes the height that's left, and only it scrolls */
+  @media (min-width: 861px) and (min-height: 600px) {
+    body { height: 100dvh; overflow: hidden auto; }
+    .wrap { height: 100%; display: flex; flex-direction: column; }
+    /* the transcript keeps a usable height; if the window is too short even for that, the page scrolls */
+    .main { flex: 1 0 auto; height: 0; min-height: 280px; margin: 16px 0 12px; align-items: stretch; }
+    .transcript { display: flex; flex-direction: column; min-height: 0; }
+    .tbody { flex: 1; max-height: none; min-height: 0; }
+    .readout { overflow: auto; min-height: 0; padding-right: 4px; }
+    footer { padding: 8px 0 12px; }
+  }
+  body.measuring .main { grid-template-columns: minmax(0, 1fr) 300px; }
+  body:not(.measuring) .readout { display: none; }
+  /* the transcript scrolls in its own box; while live it follows the newest words unless you scroll up */
+  .tbody { max-height: max(320px, calc(100dvh - 140px)); overflow: auto; overscroll-behavior: contain; position: relative;
+    margin: 0 -8px; padding: 0 8px; scrollbar-gutter: stable; }
+  .latest { display: block; margin: 8px auto 0; padding: 4px 12px; font-size: 13px; }
+  .transcript { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 18px 22px 16px; min-width: 0; }
+  .thead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .thead h2 { font-size: 15px; margin: 0; font-weight: 650; flex: 1; }
+  .view { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+  .view label { display: block; cursor: pointer; }
+  .view input { position: absolute; opacity: 0; pointer-events: none; }
+  .view span { display: block; padding: 4px 10px; font-size: 13px; color: var(--graphite); }
+  .view input:checked + span { background: var(--tape-soft); color: var(--ink); }
+  .view input:focus-visible + span { outline: 2px solid var(--tape); outline-offset: -2px; }
+  /* the transcript view (app/transcript.js): words placed by text or by time, a waveform strip above each line */
+  .tview { position: relative; min-height: 120px; --tv-fs: 20px; font-size: var(--tv-fs); }
+  .tview[data-pace="time"] { --tv-fs: 15px; }
+  .tv-strip { position: absolute; left: 0; top: 0; height: 22px; cursor: pointer; }
+  .tview[data-pace="time"] .tv-strip { height: 36px; }
+  .tv-w { position: absolute; left: 0; top: 0; white-space: pre; line-height: 1.4; padding: 0 2px; margin-left: -2px; border-radius: 3px;
+    cursor: pointer; transform-origin: 0 0; }
+  .tv-w:hover { background: var(--tape-soft); }
+  .tv-w.now { background: var(--tape); color: var(--on-tape); }
+  .tv-w.sel { background: color-mix(in srgb, var(--tape) 22%, transparent); }
+  .tview.picking, .tview.picking * { user-select: none; -webkit-user-select: none; }
+  /* who said these words (who.ts) */
+  .who-ask { position: fixed; z-index: 20; width: max-content; max-width: min(340px, calc(100vw - 16px)); background: var(--card); color: var(--ink);
+    border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .14); }
+  .who-ask h4 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+  .who-ask p { margin: 8px 0 0; font-size: 12.5px; color: var(--graphite); max-width: 32ch; }
+  .who-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .who-opts button { font: inherit; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--rule); background: var(--card);
+    color: var(--ink); border-radius: 8px; padding: 4px 8px 4px 10px; cursor: pointer; }
+  .who-opts button:hover { border-color: var(--graphite); }
+  .who-opts button:focus-visible { outline: 2px solid var(--tape); outline-offset: 2px; }
+  .who-opts i { width: 9px; height: 9px; border-radius: 50%; background: var(--c, transparent); border: 1px dashed var(--graphite); }
+  .who-opts [style] i { border: 0; }
+  .who-opts small { color: var(--graphite); font-variant-numeric: tabular-nums; }
+  .who-opts kbd { font: 500 11px/1 var(--font); border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 2px 4px; color: var(--graphite); }
+  .tv-w.tent { color: var(--graphite); cursor: default; }
+  .tv-w.voice { text-decoration: underline dotted 2px var(--c, var(--graphite)); text-underline-offset: 3px; }
+  .tv-w.tent:hover { background: none; }
+  .tv-w.enter { opacity: 0; }
+  .tv-w.exit { opacity: 0; pointer-events: none; }
+  .tview[data-pace="time"] .tv-w::before { content: ""; position: absolute; left: 2px; bottom: 100%;
+    height: calc(var(--lane, 0) * (var(--tv-fs) * 1.4 + 1px) + 3px); border-left: 1px solid var(--rule); }
+  /* a lower line's word hangs from its start by a thread that passes the lines above: words on the card's colour,
+     upper lines in front, so threads show only between words (:where keeps the hover/playing colours winning) */
+  :where(.tview[data-pace="time"]) .tv-w { background: var(--card); }
+  .tview[data-pace="time"] .tv-w { z-index: calc(3 - var(--lane, 0)); }
+  /* the next word is on another line: a small chevron after this one points to where it starts */
+  .tview[data-pace="time"] .tv-w.turn::after { content: ""; position: absolute; left: 100%; top: 55%; width: 5px; height: 5px;
+    margin: -3.5px 0 0 1px; border: solid var(--tape); border-width: 2px 2px 0 0; border-radius: 1px; opacity: .75;
+    transform: rotate(calc(var(--to, 0deg) + 45deg)); }
+  .tview[data-pace="time"] .tv-w.turn.tent::after { border-color: var(--graphite); }
+  .tview.fit .tv-w::before { display: none; }
+  .tview.fit .tv-w::after { content: ""; position: absolute; left: 2px; top: -3px; width: var(--sound, 0); border-top: 2px solid var(--c, var(--tape)); opacity: .5; }
+  .tview.fit .tv-w.tent::after { border-color: var(--graphite); }
+  .tv-head { position: absolute; left: 0; top: 0; height: 28px; display: flex; gap: 10px; align-items: center; }
+  .tv-head .spk { margin: 0; }
+  .tv-time { font: 12px/1 var(--font); font-variation-settings: "MONO" 1; color: var(--graphite); background: none; border: 0; padding: 2px 0; cursor: pointer; }
+  .tv-time:hover { color: var(--ink); text-decoration: underline; }
+  .tv-head.tent .tv-time { opacity: .7; }
+  /* a paragraph's translation: quieter than the words, set off by a rule so it reads as a gloss of the lines above */
+  .tv-tr { position: absolute; left: 0; top: 0; box-sizing: border-box; padding-left: 10px; border-left: 2px solid var(--rule);
+    font-style: italic; font-size: calc(var(--tv-fs) * .84); line-height: 1.45; color: var(--graphite); }
+  .tv-gap { position: absolute; left: 0; top: 0; font-size: 12px; color: var(--graphite); border-top: 1px dashed var(--rule); width: 100%; padding-top: 2px; }
+  /* column dividers: a 13 px strip to drag, the line in its middle; the first on a page has a one-column button */
+  .tv-rule { position: absolute; left: -6px; top: 0; width: 13px; cursor: col-resize; touch-action: none; z-index: 4; }
+  .tv-rule::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; border-left: 1px solid var(--rule); transition: border-color .15s; }
+  .tv-rule:hover::before, .col-resizing .tv-rule::before { border-left: 2px solid var(--tape); left: 5.5px; }
+  .tv-rule.edge::before { border-left-style: dashed; }
+  .col-resizing, .col-resizing * { cursor: col-resize !important; user-select: none; }
+  .tv-cols { position: sticky; top: 4px; margin-left: -6px; width: 25px; height: 22px; padding: 0; border: 1px solid var(--rule);
+    border-radius: 6px; background: var(--card); color: var(--graphite); font-size: 13px; line-height: 1; cursor: pointer; opacity: .55; }
+  .tv-rule:hover .tv-cols, .tv-cols:focus-visible { opacity: 1; color: var(--ink); border-color: var(--tape); }
+  .tv-page { position: absolute; left: 0; top: 0; width: 1px; pointer-events: none; scroll-snap-align: start; }
+  .tbody:has(.tv-page) { scroll-snap-type: y proximity; }
+  .tv-turn { position: absolute; left: 0; top: 0; height: 0; border-top: 2px solid var(--c); opacity: .7; pointer-events: none; }
+  .tv-turn.guess { border-top-style: dotted; opacity: .5; }
+  .tv-lane-chip { position: absolute; left: 0; top: 0; margin: 0; padding: 2px 7px; font-size: 11.5px; z-index: 1; }
+  .tv-lane-chip.cont { opacity: .55; border-style: dashed; }
+  .tv-lane-chip.cont:hover, .tv-lane-chip:focus-within { opacity: 1; }
+  .spk.guess { opacity: .65; border-style: dotted; }
+  .spk.voice { border-style: dashed; }
+  /* Who's who (walk.ts) */
+  dialog.walk { width: min(1180px, calc(100vw - 16px)); max-height: calc(100vh - 32px); box-sizing: border-box; padding: 16px 18px; overflow: auto; }
+  .walk header .wb-sum { color: var(--graphite); font-size: 13.5px; margin-right: auto; }
+  .wb-say { min-height: 1.5em; font-size: 13.5px; color: var(--graphite); margin: 0 0 4px; }
+  .wb-band { margin-top: 8px; }
+  .wb-band > h4 { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--graphite); display: flex; gap: 10px; align-items: baseline; }
+  .wb-band > h4 small { font-size: 12.5px; font-weight: 400; }
+  .wb-cols { display: flex; flex-wrap: wrap; gap: 10px; padding-bottom: 6px; align-items: flex-start; }
+  .wb-col { flex: 0 0 236px; background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+  .wb-col.over { outline: 2px dashed var(--tape); outline-offset: 2px; background: var(--tape-soft); }
+  .wb-new { border-style: dashed; background: none; color: var(--graphite); align-items: center; justify-content: center; min-height: 92px; font-size: 13.5px; text-align: center; padding: 10px 18px; }
+  .wb-head { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: grab;
+    background: color-mix(in srgb, var(--c) 13%, var(--card)); }
+  .wb-head.over { outline: 2px dashed var(--tape); }
+  .wb-head.dragging, .wb-card.dragging { opacity: .4; }
+  .wb-head b { font-size: 16px; color: var(--c); font-variation-settings: "CASL" .5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wb-head small { grid-column: 1 / -1; font-size: 12px; color: var(--graphite); }
+  .walk .wb-name { font-size: 14px; width: 100%; padding: 3px 7px; }
+  .walk .wb-name.known { font-size: 16px; font-weight: 700; color: var(--c); font-variation-settings: "CASL" .5; border-color: transparent; background: none; padding: 0 2px; }
+  .walk .wb-name.known:hover, .walk .wb-name.known:focus { border-color: var(--rule); background: var(--card); }
+  .wb-sub { font-size: 11.5px; color: var(--graphite); margin: 2px 4px 0; }
+  .wb-card { background: var(--card); border: 1px solid var(--rule); border-radius: 9px; padding: 6px 8px; display: grid; grid-template-columns: 28px 1fr auto; gap: 2px 8px; align-items: center; cursor: grab; font-size: 13.5px; }
+  .wb-card.guess { border-style: dashed; }
+  .wb-card.sel { border-color: var(--tape); box-shadow: 0 0 0 1px var(--tape); }
+  .wb-card:focus-visible { outline: none; }
+  .wb-play { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--rule); background: var(--card); color: var(--c); cursor: pointer; display: grid; place-items: center; grid-row: span 2; align-self: start; padding: 0; }
+  .wb-play svg { width: 12px; height: 12px; }
+  .wb-play.on { background: var(--c); border-color: var(--c); color: var(--card); }
+  .wb-nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wb-acts { display: flex; gap: 2px; }
+  .wb-acts button { font: inherit; border: 1px solid var(--rule); background: var(--card); color: var(--graphite); border-radius: 6px; width: 26px; height: 24px; cursor: pointer; padding: 0; font-size: 13px; }
+  .wb-acts .yes:hover { color: var(--ok, #15803d); border-color: currentColor; }
+  .wb-acts .no:hover { color: var(--ink); border-color: var(--graphite); }
+  .wb-meta, .wb-tag, .wb-sim, .wb-card > q { grid-column: 2 / 4; font-size: 12px; color: var(--graphite); }
+  .wb-meta { margin-top: -2px; font-variant-numeric: tabular-nums; }
+  .wb-tag { display: flex; gap: 6px; align-items: center; }
+  .walk .wb-tag input { font-size: 12px; padding: 0 5px; flex: 1; min-width: 0; }
+  .wb-swap { font: inherit; font-size: 12px; border: 0; background: none; color: var(--tape); cursor: pointer; padding: 0; text-decoration: underline; }
+  .wb-sim { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; font-variant-numeric: tabular-nums; }
+  .wb-bar { height: 5px; background: var(--paper); border-radius: 3px; position: relative; overflow: hidden; }
+  .wb-bar b { position: absolute; inset: 0 auto 0 0; background: var(--c); border-radius: 3px; }
+  .wb-card.doubt .wb-bar b { opacity: .45; }
+  .wb-card > q { quotes: "“" "”"; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wb-more { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 4px; }
+  .wb-lane { height: 18px; border-radius: 4px; background: var(--paper); position: relative; overflow: hidden; }
+  .wb-lane b { position: absolute; top: 3px; bottom: 3px; border-radius: 1px; background: var(--c); }
+  .wb-lane b.other { background: var(--rule); top: 7px; bottom: 7px; }
+  .wb-ph { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); display: none; }
+  .wb-clips { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .wb-clips li { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; font-size: 12.5px; }
+  .wb-clips q { quotes: "“" "”"; }
+  .wb-clips small { color: var(--graphite); font-variant-numeric: tabular-nums; }
+  .wb-cplay { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--rule); background: var(--card); color: var(--c); cursor: pointer; display: grid; place-items: center; padding: 0; }
+  .wb-cplay svg { width: 9px; height: 9px; }
+  .wb-w { font: inherit; color: inherit; background: none; border: 0; padding: 0 1px; margin: 0; border-radius: 3px; cursor: pointer; }
+  .wb-w:hover { background: var(--tape-soft); }
+  .wb-w:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
+  .wb-w.after { color: var(--graphite); text-decoration: line-through; }
+  .wb-w.cut::before { content: ""; display: inline-block; width: 2px; height: 1.05em; vertical-align: -2px; background: var(--tape); margin-right: 3px; }
+  .wb-tip { margin: 0; font-size: 12px; color: var(--graphite); }
+  .wb-cplay.on { background: var(--c); border-color: var(--c); color: var(--card); }
+  .wb-another { justify-self: start; font: inherit; font-size: 12px; border: 0; background: none; color: var(--tape); cursor: pointer; padding: 0; text-decoration: underline; }
+  .wb-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--graphite); margin-top: 10px; }
+  .wb-foot { font-size: 12.5px; color: var(--graphite); margin: 6px 0 0; }
+  .walk header .btn[aria-pressed=true] { border-color: var(--tape); }
+  .vm-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 14px; }
+  @media (max-width: 680px) { .vm-wrap { grid-template-columns: 1fr; } }
+  .vm-map { width: 100%; aspect-ratio: 4 / 3; display: block; background: var(--card); border: 1px solid var(--rule); border-radius: 10px; cursor: crosshair; touch-action: none; }
+  .vm-hover { min-height: 2.8em; font-size: 13.5px; color: var(--graphite); margin-top: 8px; }
+  .vm-hover q { color: var(--ink); }
+  .vm-ask { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13.5px; }
+  .vm-ask[hidden] { display: none; }
+  .vm-legend { display: grid; gap: 2px; align-content: start; max-height: 60vh; overflow-y: auto; }
+  .vm-legend h5 { margin: 4px 0 4px; font-size: 12px; color: var(--graphite); font-weight: 500; }
+  .vm-li { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: baseline; font-size: 13.5px; padding: 3px 6px; padding-left: calc(6px + var(--d) * 14px); }
+  .vm-li i { width: 10px; height: 10px; border-radius: 50%; align-self: center; }
+  .vm-li span small { color: var(--graphite); font-size: 12px; }
+  .vm-li > small { color: var(--graphite); font-variant-numeric: tabular-nums; }
+  .vm-none { color: var(--graphite); font-size: 14px; }
+  .walk .primary { background: var(--tape); color: var(--on-tape); border-color: var(--tape); font-weight: 600; }
+  .walk header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .walk header h3 { margin: 0 6px 0 0; font-size: 18px; font-variation-settings: "CASL" .6; }
+  .walk kbd { font: 500 11.5px/1 var(--font); border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; background: var(--card); color: var(--graphite); }
+  .walk :focus-visible { outline: 2px solid var(--tape); outline-offset: 2px; }
+    border: 1px solid var(--rule); background: var(--card); color: var(--graphite); }
+  .wk-hint { font-size: 12px; color: var(--graphite); margin: 0 0 12px; }
+  .walk input { font: inherit; border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; background: var(--card); color: var(--ink); }
+  #voices dt.act { padding-left: 12px; color: var(--graphite); }
+
+  .view-opt { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--graphite); margin-right: 6px; }
+  #empty { color: var(--graphite); font-size: 16px; margin: 0; min-height: 120px; }
+  @media (prefers-reduced-motion: no-preference) {
+    /* colour settles over time only as a tentative word is committed: the word being played changes its text and
+       background together */
+    .tv-w { transition: transform .45s cubic-bezier(.2, .7, .2, 1), opacity .3s; }
+    .tv-w.tent, .tv-w.settle { transition: transform .45s cubic-bezier(.2, .7, .2, 1), opacity .3s, color .4s; }
+    .tview.still .tv-w { transition: none; }
+    .tview .tv-w.jump { transition: none; }
+  }
+  /* speakers */
+  .spk { font: 600 12px/1 var(--font); color: var(--c); border: 1px solid currentColor; background: var(--card); border-radius: 10px;
+    padding: 3px 8px; margin: 0 6px 0 0; cursor: pointer; vertical-align: 3px; white-space: nowrap; }
+  .spk:hover { background: var(--tape-soft); }
+  .spk-edit { position: absolute; z-index: 5; cursor: text; color: var(--ink); border-color: var(--c); outline: 2px solid var(--c); outline-offset: 1px; }
+  #voices .btn { padding: 1px 8px; font-size: 12px; }
+  .credit { color: var(--graphite); font-size: 12px; }
+  .thead .btn { padding: 4px 10px; font-size: 13px; }
+  .thead .btn.icon { padding: 5px 7px; line-height: 0; }
+  #full .leave, .transcript.full #full .enter { display: none; }
+  .transcript.full #full .leave { display: inline; }
+  /* full screen: the transcript alone (the browser's full screen where it has one, the window otherwise) */
+  .transcript.full { position: fixed; inset: 0; z-index: 20; border-radius: 0; border: 0; display: flex; flex-direction: column;
+    padding: 18px 32px 12px; }
+  .transcript.full .tbody { flex: 1; max-height: none; min-height: 0; }
+  .transcript.full .tview { --tv-fs: 24px; }
+  .transcript.full .tview[data-pace="time"] { --tv-fs: 17px; }
+  .transcript:fullscreen { background: var(--card); }
+  .stats { color: var(--graphite); font-size: 13px; margin-top: 12px; }
+
+  [hidden] { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* readout */
+  .readout h3 { font-size: 13px; font-weight: 650; margin: 0 0 6px; }
+  .readout section { padding: 14px 0; border-top: 1px solid var(--rule); }
+  .readout section:first-child { border-top: 0; padding-top: 2px; }
+  .big { font-size: 40px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+    font-variation-settings: "CASL" 0.6; }
+  .big small { font-size: 15px; font-weight: 450; letter-spacing: 0; color: var(--graphite); margin-left: 6px; }
+  .readout .note { color: var(--graphite); font-size: 13px; margin: 4px 0 0; }
+  .stagebar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--rule); margin: 12px 0 8px; }
+  .stagebar i { display: block; height: 100%; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+  dt { color: var(--graphite); display: flex; gap: 6px; align-items: center; }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  dt .key { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+  .readout .btn { padding: 5px 12px; font-size: 13px; margin-top: 8px; }
+  .readout label { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; color: var(--graphite); margin-top: 8px; }
+  #benchStatus { font-size: 13px; color: var(--graphite); margin-top: 6px; }
+  #benchTable { border-collapse: collapse; font-size: 12px; margin-top: 8px; width: 100%; font-variant-numeric: tabular-nums; }
+  #benchTable th, #benchTable td { padding: 3px 0; text-align: right; border-bottom: 1px solid var(--rule); }
+  #benchTable th:first-child, #benchTable td:first-child { text-align: left; }
+  #benchTable th { color: var(--graphite); font-weight: 450; }
+  #benchInfo { font-size: 12px; color: var(--graphite); margin-top: 8px; overflow-wrap: anywhere; }
+
+  /* engine dialog */
+  dialog { border: 1px solid var(--rule); border-radius: 14px; background: var(--card); color: var(--ink); padding: 0;
+    width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+  @media (max-height: 960px) {
+    #engine .opt { padding-block: 6px; margin-top: 4px; }
+    #engine fieldset { margin-top: 10px; }
+    #engine .dialog-actions { position: sticky; bottom: 0; background: var(--card); padding-block: 8px; }
+  }
+  dialog::backdrop { background: rgb(0 0 0 / .35); }
+  dialog form { padding: 20px 22px; }
+  dialog h2 { margin: 0 0 4px; font-size: 20px; font-variation-settings: "CASL" 0.6; }
+  dialog .lede { margin: 0 0 12px; color: var(--graphite); }
+  fieldset { border: 0; padding: 0; margin: 14px 0 0; }
+  legend { font-weight: 650; font-size: 13px; margin-bottom: 6px; padding: 0; }
+  fieldset:disabled { opacity: .45; }
+  .opt { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: start; padding: 9px 10px;
+    border: 1px solid var(--rule); border-radius: 8px; margin-top: 6px; cursor: pointer; }
+  .opt:has(input:checked) { border-color: var(--tape); background: var(--tape-soft); }
+  .opt input { margin: 3px 0 0; accent-color: var(--tape); }
+  .opt b { font-weight: 600; }
+  .opt .why { grid-column: 2 / 4; color: var(--graphite); font-size: 13px; }
+  .opt .stored { font-size: 12px; color: var(--tape); white-space: nowrap; }
+  .opt .remove { font-size: 12px; background: none; border: 0; padding: 0; color: var(--graphite); text-decoration: underline; cursor: pointer; }
+  /* downloads: the header button, the ask card, the progress line, On this device */
+  .engine .store-btn { background: none; border: 1px solid transparent; color: var(--graphite); padding: 7px 12px; }
+  .engine .store-btn:hover { border-color: var(--rule); }
+  .engine .store-btn span { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .ask { position: fixed; z-index: 30; width: min(400px, calc(100vw - 16px)); box-sizing: border-box; background: var(--card); color: var(--ink);
+    border: 1px solid var(--rule); border-radius: 12px; padding: 16px 18px; box-shadow: 0 10px 30px rgb(0 0 0 / .18); font-size: 14px; }
+  .ask h3 { margin: 0 0 4px; font-size: 16px; }
+  .ask p { margin: 0 0 6px; color: var(--graphite); }
+  .ask-what { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 10px 0 12px; padding: 8px 0; border-block: 1px solid var(--rule); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ask-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ask .ask-note { font-size: 12.5px; margin: 10px 0 0; }
+  .ask .primary { background: var(--tape); color: var(--on-tape); border-color: var(--tape); font-weight: 600; }
+  .btn.quiet { border-color: transparent; background: none; color: var(--graphite); }
+  .btn.small { padding: 4px 10px; font-size: 13px; }
+  .dl { display: grid; gap: 4px; font-size: 13px; color: var(--graphite); margin: 6px 0 0; }
+  .dl[hidden] { display: none; }
+  .store { padding: 20px 22px; }
+  .blocks { display: grid; grid-template-columns: repeat(auto-fill, 11px); gap: 2px; margin: 6px 0 8px; min-height: 11px; }
+  .blocks i { width: 11px; height: 11px; border-radius: 2px; background: var(--c); transition: opacity .15s; }
+  .blocks.hl i:not(.on) { opacity: .15; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--graphite); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
+  .store-usage { font-size: 13px; color: var(--graphite); margin: 8px 0 4px; }
+  .store-usage .again { background: none; border: 0; padding: 0; color: var(--tape); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; }
+  .store-group h3 { margin: 14px 0 2px; font-size: 13px; font-weight: 650; color: var(--graphite); }
+  .store-item { display: grid; grid-template-columns: minmax(0, 1fr) auto 92px; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+  .store-item.off .nm { color: var(--graphite); }
+  .store-item .sub { display: block; font-size: 12.5px; color: var(--graphite); }
+  .store-item .act { text-align: right; }
+  .store-item .tag { font-size: 11.5px; padding: 1px 7px; border-radius: 999px; background: var(--tape-soft); color: var(--tape); margin-left: 6px; white-space: nowrap; }
+  .store-more summary { cursor: pointer; padding: 8px 0; border-top: 1px solid var(--rule); color: var(--tape); font-size: 13.5px; }
+  .store-more summary .sub { color: var(--graphite); font-size: 12.5px; }
+  .store-note { font-size: 12.5px; color: var(--graphite); margin: 4px 0 0; padding-top: 6px; border-top: 1px solid var(--rule); }
+  .store-setting { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 14px; }
+  .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 13.5px; border: 0; background: var(--card); color: var(--graphite); padding: 6px 12px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--tape-soft); color: var(--ink); font-weight: 600; }
+  @media (max-width: 520px) { .store-item { grid-template-columns: minmax(0, 1fr) auto; } .store-item .act { grid-column: 1 / -1; text-align: left; } }
+  @media (prefers-reduced-motion: reduce) { .blocks i { transition: none; } }
+  /* podcast dialog */
+  .pod { padding: 20px 22px; display: flex; flex-direction: column; max-height: calc(100dvh - 26px); box-sizing: border-box; }
+  dialog .pod-search { display: flex; gap: 8px; margin: 10px 0 8px; padding: 0; }
+  .pod-search input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); }
+  .pod-search input:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
+  .pod .lede { font-size: 13px; margin: 0 0 6px; }
+  .pod-back { align-self: flex-start; background: none; border: 0; padding: 0 0 6px; color: var(--tape); cursor: pointer; font-size: 13px; }
+  .pod-back::before { content: "‹ "; }
+  .pod-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; border-top: 1px solid var(--rule); }
+  .pod-list li { border-bottom: 1px solid var(--rule); }
+  .pod-list button { display: grid; grid-template-columns: auto 1fr; gap: 1px 12px; align-items: center; width: 100%; padding: 9px 4px;
+    background: none; border: 0; text-align: left; cursor: pointer; border-radius: 6px; }
+  .pod-list button:hover, .pod-list button:focus-visible { background: var(--tape-soft); outline: none; }
+  .pod-list img { grid-row: span 2; width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--rule); }
+  .pod-list .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pod-list .m { color: var(--graphite); font-size: 13px; }
+  .pod-list .ep { grid-template-columns: 1fr; }
+  .pod-list .ep .t { white-space: normal; font-weight: 550; }
+  .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+  .dialog-actions .primary { background: var(--tape); color: var(--on-tape); border-color: var(--tape); font-weight: 600; }
+
+  #drop { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(43 89 195 / .14);
+    border: 3px dashed var(--tape); font-size: 22px; font-weight: 650; color: var(--tape); z-index: 10; pointer-events: none; }
+  footer { color: var(--graphite); font-size: 13px; border-top: 1px solid var(--rule); padding: 16px 0 40px; }
+  footer a { color: inherit; }
+
+  @media (prefers-reduced-motion: reduce) { .loading > div { transition: none; } }
+  @media (max-width: 860px) {
+    .main, body.measuring .main { grid-template-columns: 1fr; }
+    .tview { --tv-fs: 18px; }
+    .engine { margin-left: 0; text-align: left; }
+    .top h1 { font-size: 25px; }
+  }
+  @media (max-width: 520px) {
+    .wrap { padding: 0 16px; }
+    .sources .spacer { flex-basis: 100%; height: 0; }
+    .transcript { padding: 14px 14px 12px; }
+  }
+  /* (repeated here: the base rules above come later than the one-screen block) */
+  @media (min-width: 861px) and (min-height: 600px) { footer { padding: 8px 0 12px; } .tbody { max-height: none; } }
+  /* a short window (a laptop with the browser's bars, a split screen): the controls and the overview tighten up
+     so the transcript gets the height */
+  @media (min-width: 861px) and (max-height: 1000px) {
+    .top { padding: 12px 0 6px; align-items: center; }
+    .top h1 { font-size: 22px; }
+    .top p { margin: 2px 0 0; font-size: 13px; }
+    #modelStatus { margin: 2px 0 0; }
+    .deck { margin-top: 6px; }
+    .source-note { margin: 4px 0 0; }
+    .tape { margin-top: 6px; }
+    #tape { height: 36px; }
+    .transport { margin-top: 4px; min-height: 30px; }
+    .main { margin: 8px 0 6px; }
+    .transcript { padding: 12px 18px 10px; }
+    footer { padding: 4px 0 8px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Earforge</h1>
+      <p>Cohere Transcribe 2 runs on this PC. Audio stays on this device.</p>
+    </div>
+    <div class="engine">
+      <button class="measure" id="measureBtn" type="button" aria-pressed="false">Measurements</button>
+      <button class="store-btn" id="storeBtn" type="button" aria-haspopup="dialog">On this device <span id="storeTotal"></span></button>
+      <button id="engineBtn" type="button" aria-haspopup="dialog"><b id="engineName">Nano</b><span>Change</span></button>
+    </div>
+  </header>
+  <div class="loading" id="modelBarWrap"><div id="modelBar"></div></div>
+  <p id="modelStatus" role="status">Loading the model…</p>
+  <div class="dl" id="dl" hidden><span id="dlText" role="status"></span><div class="loading"><div id="dlBar"></div></div></div>
+
+  <section class="deck" aria-label="Audio">
+    <div class="sources">
+      <div class="toggle" role="radiogroup" aria-label="Audio source">
+        <label><input type="radio" name="source" value="mic"><span>Microphone</span></label>
+        <label id="srcTab"><input type="radio" name="source" value="tab"><span>Tab or screen</span></label>
+        <label><input type="radio" name="source" value="media"><span>Media</span></label>
+      </div>
+      <span class="picker" id="micOpts" hidden><button type="button" class="btn picker-btn" id="micBtn"><span class="picker-value"></span></button></span>
+      <span class="media" id="mediaOpts" hidden>
+        <span class="picker"><button type="button" class="btn picker-btn" id="mediaBtn"><span class="picker-value"></span></button></span>
+        <input type="file" id="file" accept="audio/*,video/*" hidden>
+        <span class="toggle" role="radiogroup" aria-label="Pace">
+          <label title="Plays it and transcribes as it plays, the same way as live audio"><input type="radio" name="pace" value="live"><span>Play along</span></label>
+          <label title="Transcribes as fast as this device can, then you can play it back"><input type="radio" name="pace" value="ahead"><span>Run ahead</span></label>
+        </span>
+      </span>
+      <button class="btn listen" id="start" disabled>Start listening</button>
+      <span class="spacer"></span>
+      <details class="opts" id="opts">
+        <summary><span class="opts-label">Options</span> <span id="optsSum"></span></summary>
+        <div class="pop">
+          <label>Language <select id="lang"><option value="">Detect</option></select></label>
+          <label>Style <select id="mode"><option value="verbatim">Verbatim</option><option value="clean">Clean</option></select></label>
+          <label class="check"><input type="checkbox" id="spk"> <span>Tell speakers apart<small>Downloads a 27 MB voice model the first time.</small></span></label>
+          <section id="voicesBox" hidden>
+            <h3>Voices</h3>
+            <p class="note">Click a speaker's label to name them, or go through them all with Who's who. Named voices are remembered in this browser and recognised in later recordings.</p>
+            <dl id="voices"></dl>
+          </section>
+        </div>
+      </details>
+    </div>
+    <p class="source-note" id="sourceNote"></p>
+    <div class="tape">
+      <canvas id="tape" aria-label="The whole recording: click or drag to jump there" tabindex="-1"></canvas>
+      <p class="hint" id="tapeHint">Pick a source above and press Start, or drop an audio or video file anywhere on the page.</p>
+    </div>
+    <div class="transport">
+      <button class="btn" id="play" hidden>Play</button>
+      <label class="speed" id="speedOpt" hidden title="Playing along faster than real time, tentative text updates less often so the model keeps up">Speed
+        <select id="speed"><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+      <label class="speed" id="pausesOpt" hidden title="Shortens long silences as it plays: short ones play fast, long ones are jumped over. Words are never sped up."><input type="checkbox" id="skipPauses"> Skip pauses <span id="pausesSaved"></span></label>
+      <span id="status" role="status"></span>
+    </div>
+  </section>
+
+  <div class="main">
+    <section class="transcript" aria-label="Transcript">
+      <div class="thead">
+        <h2>Transcript</h2>
+        <div class="view" role="radiogroup" aria-label="Transcript view">
+          <label title="Words flow like text, a paragraph for each speaker"><input type="radio" name="view" value="script" checked><span>Script</span></label>
+          <label title="Words placed by time, on a fixed scale"><input type="radio" name="view" value="timeline"><span>Timeline</span></label>
+        </div>
+        <label class="view-opt" id="waveOpt"><input type="checkbox" id="wave"> Waveform</label>
+        <label class="view-opt" id="tlOpt" hidden title="Words stay on one line at their times; where they crowd, time stretches so none is squeezed below 75%"><input type="checkbox" id="tlFit"> One line</label>
+        <label class="view-opt" title="Translate the transcript on this device, with Mozilla's Firefox Translations models (15–50 MB for each direction to or from English; asks before downloading)">Translate <select id="trTo"><option value="">Off</option></select></label>
+        <span class="view-opt tr-status" id="trStatus" role="status"></span>
+        <button class="btn" id="whoBtn" type="button" hidden>Who's who</button>
+        <button class="btn" id="copy" disabled>Copy text</button>
+        <button class="btn" id="srt" disabled>Subtitles (SRT)</button>
+        <button class="btn" id="json" disabled>JSON</button>
+        <button class="btn" id="link" type="button" title="Copy a link that opens the page with these settings (and the example, transcribed, at this point)">Copy link</button>
+        <button class="btn icon" id="full" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path class="enter" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/><path class="leave" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4"/></svg></button>
+      </div>
+      <div class="tbody" id="tbody">
+        <p id="empty">Words appear here as they are recognised. Faint words may still change; they darken once the model is sure.</p>
+        <div id="tview" hidden></div>
+      </div>
+      <button class="btn latest" id="latest" hidden>Follow the latest words</button>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <aside class="readout" aria-label="Measurements">
+      <section id="speedBox">
+        <h3>Speed</h3>
+        <div class="big" id="speedBig">–</div>
+        <p class="note" id="speedNote">Transcribe something to measure it on this device.</p>
+        <div class="stagebar" id="stageBar" hidden></div>
+        <dl id="stages"></dl>
+      </section>
+      <section>
+        <h3>Memory</h3>
+        <dl id="memory"></dl>
+      </section>
+      <section>
+        <h3>Processors</h3>
+        <dl id="proc"></dl>
+      </section>
+      <section id="benchPanel">
+        <h3>Benchmark</h3>
+        <p class="note">Transcribes a bundled 25 s English clip (FLEURS, CC BY 4.0) once to warm up and three more times, then reports the median of each stage.</p>
+        <button class="btn" id="benchRun" disabled>Run the benchmark</button>
+        <label id="benchOrtLabel"><input type="checkbox" id="benchOrt"><span>Compare CPU and CUDA decoders</span></label>
+        <div id="benchStatus" role="status"></div>
+        <table id="benchTable" hidden></table>
+        <button class="btn" id="benchCopy" hidden>Copy results</button>
+        <div id="benchInfo"></div>
+      </section>
+    </aside>
+  </div>
+
+  <footer>
+    Speech recognition by <a href="https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano">Cohere Transcribe 2</a> (Apache 2.0),
+    run with ONNX Runtime on the local Python server; voice prints by
+    <a href="https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM">WeSpeaker</a> (CC BY 4.0); translation by
+    Mozilla's <a href="https://github.com/mozilla/translations">Firefox Translations</a> models and
+    <a href="https://github.com/browsermt/bergamot-translator">Bergamot</a> (MPL 2.0).
+    Earforge is based on <a href="https://github.com/rjwittams/earshot">Earshot</a>.
+  </footer>
+</div>
+
+<dialog id="engine" aria-labelledby="engineTitle">
+  <form method="dialog">
+    <h2 id="engineTitle">Model and engine</h2>
+    <p class="lede">Changing these settings reloads the page. Models stay on this PC.</p>
+    <fieldset id="fsModel"><legend>Model</legend></fieldset>
+    <fieldset id="fsDevice"><legend>Runs on</legend>
+      <label class="opt"><input type="radio" name="device" value="cuda"><b>The GPU (CUDA)</b><span></span><span class="why">Use the NVIDIA GPU on the server.</span></label>
+      <label class="opt"><input type="radio" name="device" value="cpu"><b>The CPU (ONNX Runtime)</b><span></span><span class="why">Use the processor for all stages.</span></label>
+    </fieldset>
+    <fieldset id="fsDecoder"><legend>Decoder</legend>
+      <label class="opt"><input type="radio" name="decoder" value="cuda"><b>CUDA</b><span></span><span class="why">Decode on the GPU with ONNX Runtime.</span></label>
+      <label class="opt"><input type="radio" name="decoder" value="cpu"><b>CPU</b><span></span><span class="why">Keep the encoder on the GPU and decode on the CPU.</span></label>
+    </fieldset>
+    <fieldset id="fsEncoder"><legend>Encoder precision</legend>
+      <label class="opt"><input type="radio" name="encoder" value="fp16"><b>Half (fp16)</b><span></span><span class="why">Use less GPU memory.</span></label>
+      <label class="opt"><input type="radio" name="encoder" value="fp32"><b>Full (fp32)</b><span></span><span class="why">Use full precision for the encoder.</span></label>
+    </fieldset>
+    <div class="dialog-actions">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" value="apply" id="engineApply">Load</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="pod" aria-labelledby="podTitle">
+  <div class="pod">
+    <h2 id="podTitle">Find a podcast</h2>
+    <form id="podForm" class="pod-search" role="search">
+      <input id="podQuery" type="search" placeholder="A podcast's name, or a feed or episode address" autocomplete="off" aria-label="Podcast name or address">
+      <button class="btn">Search</button>
+    </form>
+    <p class="lede" id="podNote"></p>
+    <button type="button" class="pod-back" id="podBack" hidden>All results</button>
+    <ul class="pod-list" id="podList"></ul>
+    <div class="dialog-actions"><button type="button" class="btn" id="podClose">Close</button></div>
+  </div>
+</dialog>
+
+<dialog id="store" aria-labelledby="storeTitle">
+  <div class="store">
+    <h2 id="storeTitle">On this device</h2>
+    <p class="lede">Models live on the local server. Transcripts and named voices stay in this browser.</p>
+    <div class="blocks" aria-hidden="true"></div>
+    <div class="legend"></div>
+    <p class="store-usage"><span class="usage"></span> <span class="kept"></span> <button type="button" class="again" data-keep>Keep them</button></p>
+    <div class="store-groups"></div>
+    <div class="store-setting">
+      <span id="askLabel">Before downloading</span>
+      <span class="seg" role="group" aria-labelledby="askLabel">
+        <button type="button" data-ask="ask">Ask each time</button>
+        <button type="button" data-ask="always">Download without asking</button>
+      </span>
+    </div>
+    <div class="dialog-actions"><button type="button" class="btn" id="storeClose">Done</button></div>
+  </div>
+</dialog>
+
+<div id="drop" hidden>Drop to transcribe</div>
+<datalist id="voiceNames"></datalist>
+<audio id="player" hidden></audio>
+
+<script type="module" src="js/fakemic.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

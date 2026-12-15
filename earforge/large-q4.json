@@ -1,0 +1,45 @@
+{
+  "files": {
+    "align.onnx": {
+      "size": 15485,
+      "sha256": "3b2b50b4af7277007c67d66e0b449f9ee62d48ee5a2781aadd6db4ee1ab14196"
+    },
+    "align.onnx.data": {
+      "size": 19420168,
+      "sha256": "807a8c57460eec3448906bd0e56a4c6304536c7060d30b59a243ceab48494a95"
+    },
+    "decoder.bin": {
+      "size": 94486528,
+      "sha256": "6ce634db92d23012f2939c3f0562dc20f9d53a7ccd0ae20e9b52fe3c379b74b3"
+    },
+    "decoder.json": {
+      "size": 20996,
+      "sha256": "0ff9af4aeb859792cc7b9ffe54492cd5dc101da222f426505c526893928205e1"
+    },
+    "decoder.onnx": {
+      "size": 70715,
+      "sha256": "3f0fe6f8d6bb77b90704e8f4226f4c8d9eb20e05613269373aef9e947e3ad75a"
+    },
+    "decoder.onnx.data": {
+      "size": 88444928,
+      "sha256": "def4718fa513bd8a90edca92ffbe2d051b16f9c153908347ae194f5db78b8661"
+    },
+    "encoder-fp16.onnx": {
+      "size": 1592185,
+      "sha256": "31df512d70eb39bea18bed93c7a89ea801c15a19e80e3cd533abb0ba67c19273"
+    },
+    "encoder-fp16.onnx.data": {
+      "size": 1154341376,
+      "sha256": "5ce8b417f97ebd42b3561730f018d0439e49085958cb28273245898ac4bdb6ac"
+    },
+    "encoder.onnx": {
+      "size": 1880180,
+      "sha256": "236fc46345119c166ee66db253ae88001f5919b1f3bf49b745bc6d3e4ad4658f"
+    },
+    "encoder.onnx.data": {
+      "size": 1282897920,
+      "sha256": "a9b43e1515e0fa5e842f759ce490e03fe60d8c32354b9fb704cb406e60ea2290"
+    }
+  },
+  "url": "https://huggingface.co/rjwittams/cohere-transcribe-2-onnx-q4/resolve/b9c7d3f8e0432961622014271c96cad6b58dce82/"
+}

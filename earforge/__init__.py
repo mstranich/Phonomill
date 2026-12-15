@@ -1,0 +1,1 @@
+"""Earforge local speech service."""
