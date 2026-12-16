@@ -4,6 +4,8 @@ CPU tests ran on December 15, 2026 on Windows with a Core i9-13900K, Node 26.5.0
 
 [Backend comparison, cut errors and live latency](backend.md) · December 16, 2026
 
+[Planned experiment · Additional context at audio boundaries](boundaries.md)
+
 ## Findings
 
 | Decision | Evidence |

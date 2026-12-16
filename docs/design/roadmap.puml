@@ -11,18 +11,22 @@ skinparam nodesep 22
 skinparam ranksep 26
 rectangle "**001**   Whisper API · Python\nFiles → SRT or JSON" as A #CFF5E6
 rectangle "**002**   Live dictation\nWebSocket · partial and final results" as B #CFF5E6
-rectangle "**003**   Architecture spike\nCompare implementations" as C #FFF0CB
-rectangle "**004**   Models and memory\nCPU and GPU · load and unload" as D
-rectangle "**005**   WebUI\nFiles · dictation · settings" as E
-rectangle "**006**   Speaker diarization\nThreshold · corrections · SRT" as F
-rectangle "**007**   Desktop app\nDirect disk access" as G
-rectangle "**008**   Batch processing\nRecoverable queue" as H
-rectangle "**009**   Watched folders\nAutomatic policies" as I
-rectangle "**010**   Background service\nOptional startup at sign-in" as J
-rectangle "**011**   System tray\nStatus and controls" as K
+rectangle "**003**   Architecture spike\nCPU comparison" as C #CFF5E6
+rectangle "**004**   Python backend\nAlignment and translation without Node" as M
+rectangle "**Research**   Cut boundaries\nOverlap and word reconciliation" as R #FFF0CB
+rectangle "**005**   Models and memory\nCPU and GPU · load and unload" as D
+rectangle "**006**   WebUI\nFiles · dictation · settings" as E
+rectangle "**007**   Speaker diarization\nThreshold · corrections · SRT" as F
+rectangle "**008**   Desktop app\nDirect disk access" as G
+rectangle "**009**   Batch processing\nRecoverable queue" as H
+rectangle "**010**   Watched folders\nAutomatic policies" as I
+rectangle "**011**   Background service\nOptional startup at sign-in" as J
+rectangle "**012**   System tray\nStatus and controls" as K
 A -right-> B
 B -right-> C
-C --> D
+C --> M
+C ..> R
+M --> D
 D --> E
 E --> F
 F --> G

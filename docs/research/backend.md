@@ -2,7 +2,9 @@
 
 [Decision diagram](../design/spike.svg) · [Experiment](../../specs/003-backend-python/README.md)
 
-**Keep B for the service.** Python owns file segmentation, retries and dictation. Keep the Node aligner and Bergamot translation. Leave seek priority, playback, editing and speaker assignment in the WebUI. A user seeking through a recording needs a different scheduling order from a batch client. Both can share the same recognition engine.
+**Historical recommendation for 003.** [004](../../specs/004-python-backend/README.md) supersedes this recommendation. Use commit c5bc852 to reproduce the original comparison. [Boundary research](boundaries.md) follows separately.
+
+**Baseline B.** Python owns file segmentation, retries and dictation. Keep the Node aligner and Bergamot translation. Leave seek priority, playback, editing and speaker assignment in the WebUI. A user seeking through a recording needs a different scheduling order from a batch client. Both can share the same recognition engine.
 
 ## Method
 

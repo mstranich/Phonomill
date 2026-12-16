@@ -2,21 +2,21 @@
 
 ## Delivery order
 
-Numbers indicate delivery order. Arrows show direct dependencies. Green highlights the first two releases. The first adds an HTTP API in Python and keeps the WebUI unchanged.
+Numbers indicate delivery order. Arrows show direct dependencies. Green marks completed cards. The dotted arrow leads to a parallel research track that does not block delivery.
 
-![Dependencies across eleven specs](roadmap.svg)
+![Dependencies across twelve specs](roadmap.svg)
 
 [PlantUML source](roadmap.puml) · [LeanSpec board](../../specs/README.md)
 
-Start the HTTP server manually from 001. Model management follows in 004. The background service and system tray arrive in 010 and 011.
+Start the HTTP server manually from 001. After 003, [004](../../specs/004-python-backend/README.md) migrates the backend to Python. Model management follows in 005. The service and tray arrive in 011 and 012. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
 
-## Transcription backend decision
+## Spike 003 baseline and migration target
 
 ![Three transcription architectures](spike.svg)
 
 [Spike 003](../../specs/003-backend-python/README.md) · [PlantUML source](spike.puml)
 
-Keep B for both public endpoints. Python handles segmentation and retries. The WebUI can still schedule chunks around playback. Node supplies word alignment and translation. [CPU measurements and limitations](../research/backend.md).
+Spike 003 selected B as the baseline for both public endpoints. Python handles segmentation and retries. The WebUI can still schedule chunks around playback. Node currently supplies word alignment and translation. Card 004 moves both behind Python interfaces and removes the Node runtime. The English prototype needs multilingual parity before release. [CPU measurements and limitations](../research/backend.md).
 
 ## API contracts
 

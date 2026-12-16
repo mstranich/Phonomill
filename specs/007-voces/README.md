@@ -3,9 +3,9 @@ status: planned
 created: 2026-12-16
 priority: high
 depends_on:
-- '005'
+- '006'
 created_at: 2026-12-16T15:40:55.068890800Z
-updated_at: 2026-12-16T15:40:55.068890800Z
+updated_at: 2026-12-16T21:21:04.797308Z
 ---
 
 # Configure diarization and correct speaker assignments

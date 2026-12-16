@@ -3,9 +3,9 @@ status: planned
 created: 2026-12-16
 priority: high
 depends_on:
-- '003'
+- '004'
 created_at: 2026-12-16T15:40:54.991212200Z
-updated_at: 2026-12-16T15:40:54.991212200Z
+updated_at: 2026-12-16T21:21:04.797308Z
 ---
 
 # Manage models and inference memory

@@ -3,9 +3,9 @@ status: planned
 created: 2026-12-16
 priority: high
 depends_on:
-- '004'
+- '005'
 created_at: 2026-12-16T15:40:55.151599Z
-updated_at: 2026-12-16T15:40:55.151599Z
+updated_at: 2026-12-16T21:21:04.797308Z
 ---
 
 # Integrate files, dictation and settings into the WebUI

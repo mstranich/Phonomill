@@ -3,9 +3,9 @@ status: planned
 created: 2026-12-16
 priority: medium
 depends_on:
-- '004'
+- '005'
 created_at: 2026-12-16T17:23:47.771587100Z
-updated_at: 2026-12-16T17:23:47.771587100Z
+updated_at: 2026-12-16T21:21:04.797308Z
 ---
 
 # Run a background service with optional startup at sign-in
