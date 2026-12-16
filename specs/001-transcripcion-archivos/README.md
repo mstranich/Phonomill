@@ -28,3 +28,7 @@ Extend FastAPI to transcribe audio and video without opening a browser. Keep the
 - [HTTP integration tests](../../tests/test_transcriptions.py) exercise curl and the OpenAI SDK against WAV and MP4 inputs spanning two windows, plus error handling, model selection, retries and simulated disconnect cleanup.
 - [Browser regression](../../tests/browser.py) covers CPU inference, playback, speaker reassignment, exports, translation and simulated dictation with external requests blocked.
 - [Usage and limits](../../README.md#whisper-compatible-file-transcription)
+
+## Follow-up from [spike 003](../../docs/research/backend.md)
+
+Keep Python segmentation, retries and the Node aligner. The controlled replay found duplicate words at forced boundaries even when subtitle timestamps stayed ordered. The browser can still prioritize playback.

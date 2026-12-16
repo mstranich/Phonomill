@@ -2,6 +2,8 @@
 
 CPU tests ran on December 15, 2026 on Windows with a Core i9-13900K, Node 26.5.0 and FFmpeg 9.0.2 with libmp3lame. uv.lock pins the Python environment. Each experiment hides CUDA, skips GPU DLL preloading and requires CPUExecutionProvider as the sole provider. Tests use the local Nano and 2B ONNX Q4 models and leave the running server untouched.
 
+[Backend comparison, cut errors and live latency](backend.md) · December 16, 2026
+
 ## Findings
 
 | Decision | Evidence |

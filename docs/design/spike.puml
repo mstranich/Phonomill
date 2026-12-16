@@ -14,7 +14,7 @@ rectangle "**A   Original**" {
  A --> AA
  AA --> AAA
 }
-rectangle "**B   Standalone server**" {
+rectangle "**B   Selected server**" {
  rectangle "Python segmentation" as B #CFF5E6
  rectangle "Cohere · Python" as BB
  rectangle "Alignment · ONNX + Node" as BBB
@@ -30,8 +30,10 @@ rectangle "**C   Python transcription**" {
 }
 A -[hidden]right-> B
 B -[hidden]right-> C
-rectangle "**Compare**   Text at boundaries · word timing · latency · RAM · installation" as R #FFF0CB
-AAA --> R
+rectangle "Keep playback priority,\nediting and speakers" as UI
+rectangle "**Keep Python orchestration**\nHTTP files and WebSocket dictation\nRetain Node for alignment and translation" as R #CFF5E6
+rectangle "Research only\nEnglish subset lacks\nmultilingual coverage" as P #FFF0CB
+AAA --> UI
 BBB --> R
-CCC --> R
+CCC --> P
 @enduml

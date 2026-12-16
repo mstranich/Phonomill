@@ -10,13 +10,13 @@ Numbers indicate delivery order. Arrows show direct dependencies. Green highligh
 
 Start the HTTP server manually from 001. Model management follows in 004. The background service and system tray arrive in 010 and 011.
 
-## Open backend decision
+## Transcription backend decision
 
 ![Three transcription architectures](spike.svg)
 
 [Spike 003](../../specs/003-backend-python/README.md) · [PlantUML source](spike.puml)
 
-The spike follows the HTTP and WebSocket releases. It uses 35-second windows as the baseline. The client submits the entire file.
+Keep B for both public endpoints. Python handles segmentation and retries. The WebUI can still schedule chunks around playback. Node supplies word alignment and translation. [CPU measurements and limitations](../research/backend.md).
 
 ## API contracts
 
