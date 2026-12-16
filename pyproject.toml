@@ -16,12 +16,14 @@ dependencies=[
     "httpx",
     "psutil",
     "nvidia-ml-py>=13.620.70",
+    "python-multipart>=0.0.34",
 ]
 [dependency-groups]
 dev=[
     "pytest",
     "playwright",
     "ruff>=0.17.7",
+    "openai>=3.71.0",
 ]
 [tool.uv]
 required-environments=["sys_platform == 'win32' and platform_machine == 'AMD64'"]

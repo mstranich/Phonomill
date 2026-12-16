@@ -28,7 +28,7 @@ def run():
 
         page.route("**/*", offline)
         page.set_default_timeout(60000)
-        page.goto(BASE + "/")
+        page.goto(BASE + "/?device=cpu&speakers=1")
 
         def ready():
             page.wait_for_function(
@@ -63,6 +63,15 @@ def run():
             with page.expect_download() as download:
                 page.click(button)
             assert "blogs" in download.value.path().read_text(encoding="utf8")
+        page.locator("#player").evaluate("(el) => el.muted = true")
+        page.click("#play")
+        page.wait_for_function("document.querySelector('#player').currentTime > 0.1")
+        page.click("#play")
+        words = page.locator("#tview .tv-w")
+        words.nth(0).click()
+        words.nth(2).click(modifiers=["Shift"])
+        page.click(".who-ask [data-new]")
+        page.wait_for_selector("#tview .spk")
         page.select_option("#trTo", "es")
         page.wait_for_selector("#tview .tv-tr")
         print("Spanish:", page.locator(".tv-tr").first.inner_text()[:90], flush=True)
@@ -79,7 +88,7 @@ def run():
         )
         print("Live:", page.inner_text("#tview")[:90], flush=True)
         page.click("#start")
-        page.wait_for_timeout(1500)
+        page.wait_for_function("document.querySelector('#status').textContent.includes('Recorded')")
         page.click("#engineBtn")
         page.check("input[name=model][value=large-q4]")
         page.check("input[name=device][value=cpu]")

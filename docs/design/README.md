@@ -18,7 +18,7 @@ Start the HTTP server manually from 001. Model management follows in 004. The ba
 
 The spike follows the HTTP and WebSocket releases. It uses 35-second windows as the baseline. The client submits the entire file.
 
-## Proposed contracts
+## API contracts
 
 ![Local file processing and dictation](flujos.svg)
 
@@ -26,10 +26,10 @@ The spike follows the HTTP and WebSocket releases. It uses 35-second windows as 
 
 | Input | Initial contract | Output |
 |---|---|---|
-| File | Multipart with file, model=whisper-1, optional language and response_format | JSON with text by default, or SRT |
-| Dictation | Custom WebSocket with 16 kHz mono PCM | Revisable partials and ordered final results |
+| File (001, implemented) | Multipart with file, model=nano, optional language and response_format | JSON with text by default, or SRT |
+| Dictation (002, planned) | Custom WebSocket with 16 kHz mono PCM | Revisable partials and ordered final results |
 
-The proposed whisper-1 alias selects Cohere. The current /api/speech WebSocket handles one chunk per connection. Spec 002 adds a continuous audio session.
+The nano alias selects Cohere Nano Q4 on CPU. See the [file API](../../README.md#whisper-compatible-file-transcription). The legacy /api/speech route remains available.
 
 ## Regenerate the diagrams
 

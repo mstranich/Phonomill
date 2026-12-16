@@ -1,0 +1,150 @@
+# Earforge user guide
+
+Turn a local audio or video file into a transcript or a subtitle file. For a first run, try the bundled `assets/bench.wav` recording.
+
+| I want to… | Start here |
+|---|---|
+| Listen, review words and correct speaker labels | [Use the WebUI](#use-the-webui) |
+| Create subtitles without opening a browser | [Save an SRT with PowerShell](#save-an-srt-with-powershell) |
+| Get plain transcript text from another application | [Use the Python SDK](#use-the-python-sdk) |
+| Connect an existing transcription client | [Configure a compatible client](#configure-a-compatible-client) |
+| Fix a failed request | [Troubleshooting](#troubleshooting) |
+
+## Start Earforge on Windows
+
+Run commands from the Earforge project folder in PowerShell. If Earforge is already running, use the address printed by its launcher and skip to your task.
+
+### First run
+
+Install uv and Node.js 24 or later and make sure both are on PATH. The file API also needs FFmpeg with the `fd` input protocol. Chrome is the tested browser. CPU recognition works without a GPU.
+
+~~~powershell
+uv --version
+node --version
+ffmpeg -hide_banner -protocols | Select-String '^\s+fd$'
+uv sync --locked
+uv run --locked earforge models install q4
+uv run --locked earforge models list
+~~~
+
+The FFmpeg check should print `fd` under the supported protocols. The model list shows installed and total sizes. Matching values for `q4` mean Nano is installed. The first setup may download dependencies and weights. Once installed, local file transcription works offline.
+
+| Optional feature | Install from PowerShell |
+|---|---|
+| Cohere Transcribe 2B | `uv run --locked earforge models install large-q4` |
+| Speaker grouping in the WebUI | `uv run --locked earforge models install voice` |
+| English and Spanish translation in the WebUI | `uv run --locked earforge models install rt en-es es-en` |
+
+### Start and stop
+
+~~~powershell
+.\serve.ps1 --port 8001
+~~~
+
+Keep this terminal open. The browser opens at [localhost:8001](http://localhost:8001/). Use a second terminal for API requests. For API-only use, add `--no-open` to the launch command. Press **Ctrl+C** in the server terminal to stop Earforge after your requests finish.
+
+If you change the port, replace `8001` in all examples. Open the same browser profile, hostname and port each time to access saved transcripts, names and preferences.
+
+## Use the WebUI
+
+1. Select **Change**, choose **Nano** and **CPU**, then **Load**. Wait for the ready message. Changing the engine reloads the page.
+2. Select **Media** and **Run ahead** to process the full file as quickly as possible. Choose **Play along** instead to listen as the transcript appears.
+3. Under **Options**, set **Language** to **Detect** or choose the spoken language. **Verbatim** aims to preserve repetitions and fillers. **Clean** may still retain some fillers. Enable **Tell speakers apart** before opening the file if you need speaker labels.
+4. Open the media picker and choose **Open a file…** or drop the file onto the page. Wait for **Done** before exporting the full transcript.
+5. Use **Play** to listen and **Timeline** to inspect timing. In **Script**, click a speaker label to name it. To reassign words, drag across them or click the first word and Shift-click the last. Choose a speaker or **Someone new**.
+6. Select **Subtitles (SRT)**, **JSON** or **Copy text**. Find downloads in the location selected by your browser.
+
+**Keep the WebUI JSON if speaker labels matter.** It includes segments, timed words and the speaker map when enabled. The current SRT export contains timed text only. Check short replies and similar voices manually before relying on assignments.
+
+To use subtitles in a media player, put `video.srt` beside `video.mp4`. If the player does not load it automatically, select the SRT from its subtitle menu.
+
+## Save an SRT with PowerShell
+
+This example uses the bundled recording and writes `bench.srt` to your current directory. Replace the input path with your audio or video file. The command refuses to overwrite an existing subtitle file.
+
+~~~powershell
+$media = (Resolve-Path -LiteralPath '.\assets\bench.wav' -ErrorAction Stop).Path
+$output = Join-Path $PWD ([IO.Path]::GetFileNameWithoutExtension($media) + '.srt')
+if (Test-Path -LiteralPath $output) { throw "File already exists: $output" }
+
+curl.exe --fail -sS http://127.0.0.1:8001/v1/audio/transcriptions `
+  -F "file=@$media" -F "model=nano" -F "response_format=srt" `
+  -o "$output"
+if ($LASTEXITCODE -ne 0) { throw "Transcription failed" }
+Get-Content -LiteralPath $output -Encoding utf8 -TotalCount 4
+~~~
+
+The output uses the input filename and the current working directory. To specify Spanish, add `-F "language=es"` before `-o`. Omit the language for automatic detection. The first subtitle should contain a number, a time range and text.
+
+~~~text
+1
+00:00:01,240 --> 00:00:05,990
+Appropriate use of blogs can empower students to become more analytical and
+~~~
+
+To inspect a JSON response or read a server error, run this shorter request.
+
+~~~powershell
+curl.exe -sS http://127.0.0.1:8001/v1/audio/transcriptions `
+  -F "file=@assets/bench.wav" -F "model=nano"
+~~~
+
+## Use the Python SDK
+
+The project development environment includes the OpenAI SDK. Save this example as `transcribe.py` in the project root and run `uv run --locked python transcribe.py`. Replace the input filename as needed.
+
+~~~python
+from openai import OpenAI
+
+with OpenAI(base_url="http://127.0.0.1:8001/v1", api_key="local",
+            timeout=3600, max_retries=0) as client:
+    with open("assets/bench.wav", "rb") as audio:
+        result = client.audio.transcriptions.create(
+            model="nano", file=audio, language="en"
+        )
+    print(result.text)
+~~~
+
+For subtitles, add `response_format="srt"` to the request. The SDK then returns a string. Replace `print(result.text)` with `print(result)` or save the string as UTF-8.
+
+## Configure a compatible client
+
+| Setting | Value |
+|---|---|
+| API base URL | `http://127.0.0.1:8001/v1` |
+| Full endpoint for clients that take a URL | `POST http://127.0.0.1:8001/v1/audio/transcriptions` |
+| API key | Use `local` if required. Earforge ignores the key. |
+| Model | `nano` or `q4` selects Cohere Nano Q4. `transcribe` or `large-q4` selects Cohere 2B Q4. |
+| Input | Multipart `file` and `model`. Send one file per request. |
+| Optional output | `response_format=json` returns a `text` field. `response_format=srt` returns UTF-8 subtitles. |
+| Optional language | `ar de el en es fr it ja ko nl pl pt vi zh`. Omit the field to detect language per chunk. |
+
+For HTTP clients, choose file transcription and enter the model name manually. The model is required. Clients locked to `whisper-1` will receive HTTP 400. This endpoint uses the Whisper request format with local Cohere models. It returns one complete response without speaker labels or model discovery. File uploads use CPU and verbatim mode even if the WebUI uses CUDA. The server shares one recognition configuration, so switching clients may reload a model.
+
+### Files, privacy and limits
+
+- The server listens on the local machine. Other local programs can call it without a password. Keep the endpoint on loopback.
+- The WebUI decodes a selected file in the browser and sends audio chunks locally. The file API accepts the full upload and needs temporary disk space for it. The complete multipart request must fit within **2 GiB**.
+- FFmpeg reads the first audio track. PCM WAV and AAC in MP4 have been tested. Other formats depend on the installed codecs. For large video files, extract audio first to reduce upload size.
+- Allow enough time for the full recording. If you cancel, the current inference may finish before the server detects the disconnect and releases the temporary file.
+
+To extract the first audio track without changing the source video, run the following command. It creates a mono 16 kHz WAV and refuses to overwrite an existing file.
+
+~~~powershell
+ffmpeg -n -i "video.mp4" -map 0:a:0 -ac 1 -ar 16000 -c:a pcm_s16le "audio.wav"
+~~~
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| Connection refused or HTTP 404 | Check the launcher's port. Use the full endpoint for curl and only the base URL for the SDK. |
+| Browser cannot read the file | Try the file API or extract a WAV using the command above. |
+| HTTP 400 | Check for an empty file, missing audio track, unsupported format, unknown parameter or invalid language. |
+| HTTP 403 | Use a local client or open Earforge at its own address. The server rejects browser requests from other origins. |
+| HTTP 413 | Extract audio or split the source to stay below the multipart limit. |
+| HTTP 422 | Retry a shorter recording around the problematic passage. |
+| HTTP 503 | Verify the selected model is installed and Node and FFmpeg are on PATH. Restart the server after changing PATH. |
+| Empty transcript or inaccurate subtitles | Listen to the first audio track, check the spoken language and review the affected passage in the WebUI. |
+
+[Project overview](../../README.md) · [File API reference](../../README.md#whisper-compatible-file-transcription)

@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import catalog, engine
+from . import catalog, engine, transcriptions
 from .catalog import MODELS, ROOT
 
 app = FastAPI(docs_url=None, redoc_url=None)
@@ -43,7 +43,8 @@ def same_origin(req):
 @app.middleware("http")
 async def headers(req: Request, call_next):
     if req.method not in ("GET", "HEAD") and (
-        not same_origin(req) or req.headers.get("x-earforge") != "1"
+        not same_origin(req)
+        or (req.url.path != transcriptions.PATH and req.headers.get("x-earforge") != "1")
     ):
         return JSONResponse({"detail": "Local requests only"}, 403)
     res = await call_next(req)
@@ -229,3 +230,32 @@ def translate(data: dict):
         return engine.translator("translate", data["texts"], data["from"], data["to"])
     except Exception as e:
         raise HTTPException(422, str(e)) from e
+
+
+def infer(opts, audio, emit=None):
+    with lock:
+        start = perf_counter()
+        try:
+            speech = get_engine(opts)
+            return speech.run(
+                audio, opts.get("language"), opts["mode"], opts["timestamps"], emit or (lambda _: None)
+            )
+        except Exception as exc:
+            raise transcriptions.RequestError(
+                f"Cannot run {opts['model']}. Check the local model installation and Node.js.",
+                503,
+                "model",
+            ) from exc
+        finally:
+            runs.append((start, perf_counter()))
+
+
+def infer_file(model, audio, language, timestamps):
+    return infer(
+        {"model": model, "language": language, "mode": "verbatim", "timestamps": timestamps}, audio
+    )
+
+
+@app.post(transcriptions.PATH)
+async def transcribe_file(request: Request):
+    return await transcriptions.handle(request, infer_file)
