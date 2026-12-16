@@ -12,7 +12,7 @@ skinparam ranksep 26
 rectangle "**001**   Whisper API · Python\nFiles → SRT or JSON" as A #CFF5E6
 rectangle "**002**   Live dictation\nWebSocket · partial and final results" as B #CFF5E6
 rectangle "**003**   Architecture spike\nCPU comparison" as C #CFF5E6
-rectangle "**004**   Python backend\nAlignment and translation without Node" as M
+rectangle "**004**   Python backend\nAlignment and translation without Node" as M #CFF5E6
 rectangle "**Research**   Cut boundaries\nOverlap and word reconciliation" as R #FFF0CB
 rectangle "**005**   Models and memory\nCPU and GPU · load and unload" as D
 rectangle "**006**   WebUI\nFiles · dictation · settings" as E

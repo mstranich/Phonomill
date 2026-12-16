@@ -1,6 +1,5 @@
 """Check shipped graphs and experimental control prefixes on Spanish synthetic speech."""
 
-import base64
 from unittest.mock import patch
 
 from .cpu import configure, e, np, save
@@ -17,14 +16,12 @@ def graph(s):
 def forced(m, a, text):
     feats = e.log_mel(a, e.MEL)
     ts, wb = m.encoder.run(["h_ts", "h_wb"], {"features": feats})
-    target = e.align_worker("targets", text, [], "es")
+    target = e.alignment.targets(text, [], "es", e.TOK)
     arrays = m.align.run(
         ["ctc", "boundary"],
         {"features": feats, "h_ts": ts, "h_wb": wb, "labels": np.asarray(target["labels"], np.int64)},
     )
-    return e.align_worker(
-        "words", target, *(base64.b64encode(x.tobytes()).decode() for x in arrays), feats.shape[1]
-    )
+    return e.alignment.align(target, *arrays, feats.shape[1])
 
 
 def trial(m, a, mode, lang, control=None):

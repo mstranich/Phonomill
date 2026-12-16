@@ -1,0 +1,27 @@
+@startuml
+skinparam backgroundColor #FAFBFE
+skinparam defaultFontName Segoe UI
+skinparam defaultFontColor #17304E
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam ArrowColor #56718C
+skinparam rectangleBorderColor #91A6C4
+skinparam rectangleBackgroundColor #EAF0FE
+rectangle "WebUI\nCapture · seeking · editing · speakers" as UI
+rectangle "External clients\nFiles · live PCM" as Clients
+rectangle "Python server" {
+ rectangle "FastAPI\nHTTP · WebSocket · legacy routes" as API #CFF5E6
+ rectangle "Audio and sessions\nFFmpeg · turns · retries" as Audio
+ rectangle "Speech and voice\nCohere · WeSpeaker · ONNX Runtime" as ASR
+ rectangle "Word timing\nCTC · NumPy · boundary refinement" as Align #CFF5E6
+ rectangle "Translation\nPython bindings · Wasmtime" as Host #CFF5E6
+ rectangle "Bergamot 0.4.9\nDirect or English pivot" as MT
+ API --> Audio
+ Audio --> ASR
+ ASR --> Align : alignment tensors
+ API --> Host : text
+ Host --> MT
+}
+UI --> API
+Clients --> API
+@enduml

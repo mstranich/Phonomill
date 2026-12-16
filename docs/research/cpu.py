@@ -77,7 +77,6 @@ def perf(key, n):
                 )
                 assert not r["looped"] and not r["capped"]
         del m
-        e.align_worker.close()
         gc.collect()
         data["released"] = rss()
     return data

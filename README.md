@@ -10,7 +10,7 @@ The Earshot-based WebUI connects to a local server. Transcribe files, microphone
 
 ## Run on Windows
 
-The tested setup uses uv, Python 3.12, Node.js 26 and Chrome. GPU inference requires a CUDA 12 compatible NVIDIA driver. uv.lock pins CUDA and cuDNN libraries. Node runs alignment and Bergamot without installing npm packages.
+The tested setup uses uv, Python 3.12 and Chrome. GPU inference requires a CUDA 12 compatible NVIDIA driver. uv.lock pins CUDA and cuDNN libraries. The server runs without Node.js. The locked environment includes NumPy and Wasmtime for word alignment and offline translation.
 
 ```powershell
 .\serve.ps1
@@ -26,7 +26,7 @@ Select **Change**, choose Nano or Transcribe 2.0 (2B), select CPU or GPU, then p
 
 ## Set up a new installation
 
-With uv and Node on PATH, run these commands from the repository root.
+With uv on PATH, run these commands from the repository root.
 
 ```powershell
 uv sync --locked
@@ -97,7 +97,7 @@ Read and send concurrently. Silence or a forced quiet cut commits a turn. The se
 - The WebUI uses the public WebSocket API for files, microphone and tab audio. The browser keeps capture, resampling, local playback, file scheduling, saved segments and rendering. It sends PCM without uploading a second copy of the video. The legacy `/api/speech` route remains available.
 - `earforge/streaming.py` handles live voice activity, turn boundaries, partial revisions and final timestamps. File HTTP and WebSocket requests share inference and the retry policy in `earforge/transcriptions.py`.
 - `earforge/engine.py` computes log-Mel features, runs ONNX inference and KV-cached decoding, checks repetitions, detects language, aligns words with ONNX and computes WeSpeaker embeddings. The server keeps one active recognition configuration and serializes inference to limit memory use. Alignment and WeSpeaker run on CPU. The browser groups and names speakers.
-- Python manages Node subprocesses through standard input and output for word timing and Mozilla translation models. Bergamot runs in WASM on the server. The UI requests translations over HTTP and preserves sentence order.
+- `earforge/alignment.py` aligns words directly on NumPy tensors. `earforge/bergamot.py` hosts the pinned Bergamot WebAssembly module in Wasmtime and uses the existing Mozilla translation packages. The UI requests translations over HTTP and preserves sentence order.
 - `earforge/catalog.py` manages installation and local inventory. Cohere catalogs pin model revisions. The translation registry, Recursive font and examples ship locally.
 
 [Reproducible CPU experiments](docs/research/README.md) cover ONNX contracts, speaker attribution and Nano and 2B performance.
@@ -109,7 +109,7 @@ uv run --offline --locked python -m pytest -q tests
 uv run --offline --locked ruff check earforge tests serve.py
 ```
 
-The file API integration test uses curl, FFmpeg and the OpenAI SDK against a temporary loopback server. Install q4 to run it.
+[CPU migration tests](docs/research/migration.md) cover the isolated server, translation models and WebUI. The file API integration test uses curl, FFmpeg and the OpenAI SDK against a temporary loopback server. Install q4 to run it.
 
 For browser testing, use an isolated local server with the packages above, Chrome and a temporary Playwright profile. Set the URL to match your port.
 

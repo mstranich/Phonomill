@@ -7,13 +7,13 @@ from time import perf_counter as clock
 import numpy as np
 
 from .cpu import e
+from .parity import historical_alignment, historical_worker
 from .prototype import align, targets
 from .spike import pcm
 
 
-def compare():
+def compare(worker):
     model = e.Speech("q4", False, False, False)
-    worker = e.align_worker
     captured = []
 
     def record(method, *args):
@@ -28,13 +28,10 @@ def compare():
             captured[-1].extend([scores, boundary, frames, result])
         return result
 
-    e.align_worker = record
     samples = (pcm * 32768).astype("<i2").astype("f") / 32768
-    try:
+    with historical_alignment(record):
         for i, j in [(0, 314), (314, 646), (646, 974), (974, 1055)]:
             model.run(samples[i * 1600 : j * 1600], "en")
-    finally:
-        e.align_worker = worker
     print("words labels raw bytes base64 bytes")
     print(
         sum(len(row[1]["words"]) for row in captured),
@@ -81,4 +78,5 @@ def failure_cases(worker):
 
 
 if __name__ == "__main__":
-    compare()
+    with historical_worker() as worker:
+        compare(worker)

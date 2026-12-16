@@ -1,66 +1,27 @@
 """Local speech sessions. Each request carries its model configuration."""
 
-import atexit
-import base64
 import json
 import os
 import re
-import subprocess
 import sys
-import threading
 from pathlib import Path
 from time import perf_counter as now
 
 import numpy as np
 import onnxruntime as ort
 
+from . import alignment
 from .catalog import MODELS, ROOT, SPEECH
 from .features import log_mel
 
 if os.name == "nt":
     bins = list((Path(sys.prefix) / "Lib/site-packages/nvidia").glob("*/bin"))
     os.environ["PATH"] = os.pathsep.join([*map(str, bins), os.environ["PATH"]])
-ort.preload_dlls(directory="")
+if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
+    ort.preload_dlls(directory="")
 MEL = np.fromfile(ROOT / "assets/mel_filters.bin", dtype="f4").reshape(128, 257).astype(float)
 TOK = json.loads((ROOT / "assets/tokenizer.json").read_text(encoding="utf8"))
 SPECIAL = set(TOK["special"])
-
-
-class Worker:
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.process = None
-
-    def close(self):
-        with self.lock:
-            if self.process:
-                self.process.terminate()
-                self.process.wait()
-                self.process = None
-
-    def __call__(self, *args):
-        with self.lock:
-            if not self.process or self.process.poll() is not None:
-                self.process = subprocess.Popen(
-                    ["node", "earforge/worker.mjs"],
-                    cwd=ROOT,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    encoding="utf8",
-                )
-            p = self.process
-            p.stdin.write(json.dumps(args) + "\n")
-            p.stdin.flush()
-            msg = json.loads(p.stdout.readline())
-            if "error" in msg:
-                raise RuntimeError(msg["error"])
-            return msg["result"]
-
-
-align_worker = Worker()
-translator = Worker()
-atexit.register(align_worker.close)
-atexit.register(translator.close)
 
 
 def session(path, gpu):
@@ -177,7 +138,7 @@ class Speech:
         }
         if timestamps:
             t = now()
-            target = align_worker("targets", text, out, language)
+            target = alignment.targets(text, out, language, TOK)
             result["words"] = []
             if target["labels"]:
                 arrays = self.align.run(
@@ -189,9 +150,7 @@ class Speech:
                         "labels": np.array(target["labels"], np.int64),
                     },
                 )
-                timed = align_worker(
-                    "words", target, *(base64.b64encode(a.tobytes()).decode() for a in arrays), frames
-                )
+                timed = alignment.align(target, *arrays, frames)
                 result.update(words=timed["words"], alignmentError=timed.get("error"))
             timing["align"] = (now() - t) * 1000
         return result

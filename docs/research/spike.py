@@ -164,8 +164,6 @@ async def main(variant, mode):
                 result = await files(run, 8000 if mode == "overlap" else 0)
             result["calls"] = calls.copy()
             results.append(result)
-            if variant == "C":
-                assert e.align_worker.process is None
             save(f"spike-{variant}-{mode}", {"stats": stats, "runs": results})
             print(
                 variant,
@@ -181,4 +179,12 @@ async def main(variant, mode):
 
 if __name__ == "__main__":
     pcm = (pcm * 32768).astype("<i2").astype("f") / 32768
-    asyncio.run(main(*sys.argv[1:]))
+    if sys.argv[1] in ("A", "B"):
+        from .parity import historical_alignment, historical_worker
+
+        with historical_worker() as worker, historical_alignment(worker):
+            asyncio.run(main(*sys.argv[1:]))
+    elif sys.argv[1] == "C":
+        asyncio.run(main(*sys.argv[1:]))
+    else:
+        raise SystemExit("Select A, B or C")

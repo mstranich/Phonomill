@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def run():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
-            channel="chrome", args=["--autoplay-policy=no-user-gesture-required"]
+            channel="chrome", args=["--disable-gpu", "--autoplay-policy=no-user-gesture-required"]
         )
         page = browser.new_page(viewport={"width": 1360, "height": 890})
         errors, calls = [], []
@@ -76,6 +76,7 @@ def run():
         page.wait_for_selector("#tview .spk")
         page.select_option("#trTo", "es")
         page.wait_for_selector("#tview .tv-tr")
+        assert "blogs" in page.locator(".tv-tr").first.inner_text().lower()
         print("Spanish:", page.locator(".tv-tr").first.inner_text()[:90], flush=True)
         if os.getenv("EARFORGE_SHOTS"):
             page.screenshot(path="models/ui.png")

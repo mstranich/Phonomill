@@ -6,6 +6,8 @@ CPU tests ran on December 15, 2026 on Windows with a Core i9-13900K, Node 26.5.0
 
 [Planned experiment · Additional context at audio boundaries](boundaries.md)
 
+[Python backend and offline WebUI checks](migration.md) · Card 004
+
 ## Findings
 
 | Decision | Evidence |
@@ -17,7 +19,7 @@ CPU tests ran on December 15, 2026 on Windows with a Core i9-13900K, Node 26.5.0
 
 ## Reproduce from the repository root
 
-Put uv, Node and FFmpeg on PATH. Install the dependencies and any missing model packages once.
+Put uv and FFmpeg on PATH. The historical speaker evaluation scripts also require Node to run browser grouping code. Install the dependencies and any missing model packages once.
 
 ~~~powershell
 uv sync --locked
@@ -42,7 +44,7 @@ The WAV and JSON files are generated locally and excluded from Git. The last com
 
 The [Cohere model card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) and [Transformers processor](https://github.com/huggingface/transformers/blob/main/src/transformers/models/cohere_asr_v2/processing_cohere_asr_v2.py) describe language, transcript mode and alignment. The [Earshot exporter](https://github.com/rjwittams/earshot/blob/4d15745c247f77ca42d6bc1ea5881d629b831dfd/scripts/export_onnx.py) uses dynamic time dimensions. Its [wrappers](https://github.com/rjwittams/earshot/blob/4d15745c247f77ca42d6bc1ea5881d629b831dfd/scripts/wrappers.py) assume batch size one. These tests exercise the installed graphs directly.
 
-`contract.json` records types, dimensions, actual prefixes, special tokens before filtering and outputs. [engine.py](../../earforge/engine.py) takes 16 kHz mono float32 PCM. The encoder consumes log-Mel features [1,T,128] and produces keys, values and two alignment representations. The decoder uses tokens and a KV cache, returning logits [1,16384]. Earforge takes the maximum at each step with a local limit of 512 positions. The alignment graph also takes CTC text labels. [align.js](../../js/align.js) reconstructs word times. Earforge formats SRT and JSON.
+`contract.json` records types, dimensions, actual prefixes, special tokens before filtering and outputs. [engine.py](../../earforge/engine.py) takes 16 kHz mono float32 PCM. The encoder consumes log-Mel features [1,T,128] and produces keys, values and two alignment representations. The decoder uses tokens and a KV cache, returning logits [1,16384]. Earforge takes the maximum at each step with a local limit of 512 positions. The alignment graph also takes CTC text labels. [alignment.py](../../earforge/alignment.py) reconstructs word times. Earforge formats SRT and JSON.
 
 The external alignment test bypasses the decoder on clip 1 and compares the reference text with an unrelated sentence. It covers Spanish with spaces only. The prefix tests replace pnc with nopnc or verbatim with diarize on an A-B pair, one control at a time. These experimental substitutions are confined to the tests. A negative result cannot rule out other prefixes or establish what the model learned.
 

@@ -36,10 +36,12 @@ FILES["rt"] = {
         "url": "https://cdn.jsdelivr.net/npm/@browsermt/bergamot-translator@0.4.9/worker/bergamot-translator-worker.wasm",
     }
 }
+TRANSLATIONS = {}
 for key, entries in REGISTRY["models"].items():
     options = [e for e in entries if isinstance(e, dict)]
     if options:
         entry = next((e for e in options if e["releaseStatus"].startswith("Release")), options[0])
+        TRANSLATIONS[key] = entry["files"]
         FILES[key] = {
             f["path"]: dict(f, url=REGISTRY["baseUrl"] + "/" + f["path"])
             for f in entry["files"].values()

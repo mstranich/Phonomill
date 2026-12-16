@@ -1,7 +1,6 @@
 """Earforge local launcher and model installer."""
 
 import argparse
-import shutil
 import socket
 import threading
 import webbrowser
@@ -33,8 +32,6 @@ def main():
             for key, item in inventory().items():
                 print(f"{key:12} {item['have'] / 1e6:.1f} of {item['size'] / 1e6:.1f} MB")
         return
-    if not shutil.which("node"):
-        parser.error("Install Node.js 24 or later for word timing and local translation")
     import uvicorn
 
     from earforge.app import app

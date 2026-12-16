@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import threading
 from collections import deque
 from time import perf_counter
@@ -16,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import catalog, engine, streaming, transcriptions
+from .bergamot import Translator
 from .catalog import MODELS, ROOT
 
 app = FastAPI(docs_url=None, redoc_url=None)
@@ -23,12 +25,15 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 for directory in ["js", "assets"]:
     app.mount("/" + directory, StaticFiles(directory=ROOT / directory))
 
-try:
-    nv.nvmlInit()
-    gpu = nv.nvmlDeviceGetHandleByIndex(0)
-except nv.NVMLError:
-    gpu = None
+gpu = None
+if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
+    try:
+        nv.nvmlInit()
+        gpu = nv.nvmlDeviceGetHandleByIndex(0)
+    except nv.NVMLError:
+        pass
 
+translator = Translator()
 lock = threading.Lock()
 active = voice = config = None
 runs = deque(maxlen=500)
@@ -126,8 +131,9 @@ def remove(key: str):
             active = config = None
         elif key == "voice":
             voice = None
-        else:
-            engine.translator.close()
+        elif key == "rt" or key in catalog.TRANSLATIONS:
+            translator.remove(key)
+            return True
         catalog.remove(key)
     return True
 
@@ -227,7 +233,7 @@ async def voiceprint(req: Request):
 @app.post("/api/translate")
 def translate(data: dict):
     try:
-        return engine.translator("translate", data["texts"], data["from"], data["to"])
+        return translator.translate(data["texts"], data["from"], data["to"])
     except Exception as e:
         raise HTTPException(422, str(e)) from e
 
@@ -242,7 +248,7 @@ def infer(opts, audio, emit=None):
             )
         except Exception as exc:
             raise transcriptions.RequestError(
-                f"Cannot run {opts['model']}. Check the local model installation and Node.js.",
+                f"Cannot run {opts['model']}. Check the local model installation.",
                 503,
                 "model",
             ) from exc

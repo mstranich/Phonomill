@@ -10,13 +10,21 @@ Numbers indicate delivery order. Arrows show direct dependencies. Green marks co
 
 Start the HTTP server manually from 001. After 003, [004](../../specs/004-python-backend/README.md) migrates the backend to Python. Model management follows in 005. The service and tray arrive in 011 and 012. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
 
-## Spike 003 baseline and migration target
+## Python backend · 004
+
+![Server components and local runtimes](backend.svg)
+
+[PlantUML source](backend.puml) · [CPU checks](../research/migration.md)
+
+The UI schedules file chunks around playback. The HTTP endpoint handles a whole file. Both paths share the decoder and aligner. Translation runs in a separate, serialized Wasmtime store in the Python process.
+
+## Historical comparison · 003
 
 ![Three transcription architectures](spike.svg)
 
 [Spike 003](../../specs/003-backend-python/README.md) · [PlantUML source](spike.puml)
 
-Spike 003 selected B as the baseline for both public endpoints. Python handles segmentation and retries. The WebUI can still schedule chunks around playback. Node currently supplies word alignment and translation. Card 004 moves both behind Python interfaces and removes the Node runtime. The English prototype needs multilingual parity before release. [CPU measurements and limitations](../research/backend.md).
+Spike 003 selected B as the baseline for both public endpoints. Python handles segmentation and retries. The WebUI can still schedule chunks around playback. Card 004 retained the cut policy and replaced the Node worker with Python alignment and translation bindings. [CPU measurements and limitations](../research/backend.md).
 
 ## API contracts
 

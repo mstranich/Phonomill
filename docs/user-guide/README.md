@@ -17,11 +17,10 @@ Run commands from the Earforge project folder in PowerShell. If Earforge is alre
 
 ### First run
 
-Install uv and Node.js 24 or later and make sure both are on PATH. The file API also needs FFmpeg with the `fd` input protocol. Chrome is the tested browser. CPU recognition works without a GPU.
+Install uv and make sure it is on PATH. Earforge runs without Node.js. Existing translation packages stay on disk when you upgrade. The file API also needs FFmpeg with the `fd` input protocol. Chrome is the tested browser. CPU recognition works without a GPU.
 
 ~~~powershell
 uv --version
-node --version
 ffmpeg -hide_banner -protocols | Select-String '^\s+fd$'
 uv sync --locked
 uv run --locked earforge models install q4
@@ -161,7 +160,7 @@ For integration, use the [Earforge WebSocket protocol](../../README.md#continuou
 | HTTP 403 | Use a local client or open Earforge at its own address. The server rejects browser requests from other origins. |
 | HTTP 413 | Extract audio or split the source to stay below the multipart limit. |
 | HTTP 422 | Retry a shorter recording around the problematic passage. |
-| HTTP 503 | Verify the selected model is installed and Node and FFmpeg are on PATH. Restart the server after changing PATH. |
+| HTTP 503 | Verify the selected model is installed and FFmpeg is on PATH. Restart the server after changing PATH. |
 | Empty transcript or inaccurate subtitles | Listen to the first audio track, check the spoken language and review the affected passage in the WebUI. |
 
 [Project overview](../../README.md) · [File API reference](../../README.md#whisper-compatible-file-transcription)
