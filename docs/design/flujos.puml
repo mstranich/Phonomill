@@ -1,0 +1,43 @@
+@startuml
+skinparam backgroundColor #FAFBFE
+skinparam defaultFontName Segoe UI
+skinparam defaultFontColor #17304E
+skinparam shadowing false
+skinparam sequence {
+  ArrowColor #3157A4
+  LifeLineBorderColor #A9BBD3
+  ParticipantBorderColor #91A6C4
+  ParticipantBackgroundColor #EAF0FE
+  GroupBorderColor #A9BBD3
+  DividerBackgroundColor #CFF5E6
+}
+hide footbox
+participant "Client" as C
+participant "Local API" as A
+participant "Audio and sessions" as S
+participant "Cohere ONNX" as M
+== 001   File transcription ==
+C -> A : POST /v1/audio/transcriptions
+A -> S : File · language · format
+loop Until end of file
+ S -> S : FFmpeg · 16 kHz mono PCM
+ S -> M : Audio chunk
+ M --> S : Text and chunk timestamps
+ S -> S : Apply time offset
+end
+S --> A : Full transcript
+A --> C : SRT or JSON
+== 002   Dictation session ==
+C -> A : Open WebSocket and start session
+loop While audio arrives
+ C -> A : PCM
+ A -> S : Buffer audio in a bounded window
+ S -> M : Recognize speech
+ M --> S : Hypothesis
+ S --> C : Via API · replaceable partial or final result
+end
+C -> A : End of audio
+A -> S : Flush remaining audio
+S --> A : Last result
+A --> C : Final result and close
+@enduml

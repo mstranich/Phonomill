@@ -1,0 +1,34 @@
+@startuml
+skinparam backgroundColor #FAFBFE
+skinparam defaultFontName Segoe UI
+skinparam defaultFontColor #17304E
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam ArrowColor #56718C
+skinparam rectangleBorderColor #91A6C4
+skinparam rectangleBackgroundColor #EAF0FE
+skinparam nodesep 22
+skinparam ranksep 26
+rectangle "**001**   Whisper API · Python\nFiles → SRT or JSON" as A #CFF5E6
+rectangle "**002**   Live dictation\nWebSocket · partial and final results" as B #CFF5E6
+rectangle "**003**   Architecture spike\nCompare implementations" as C #FFF0CB
+rectangle "**004**   Models and memory\nCPU and GPU · load and unload" as D
+rectangle "**005**   WebUI\nFiles · dictation · settings" as E
+rectangle "**006**   Speaker diarization\nThreshold · corrections · SRT" as F
+rectangle "**007**   Desktop app\nDirect disk access" as G
+rectangle "**008**   Batch processing\nRecoverable queue" as H
+rectangle "**009**   Watched folders\nAutomatic policies" as I
+rectangle "**010**   Background service\nOptional startup at sign-in" as J
+rectangle "**011**   System tray\nStatus and controls" as K
+A -right-> B
+B -right-> C
+C --> D
+D --> E
+E --> F
+F --> G
+E --> H
+H --> I
+D --> J
+G --> K
+J --> K
+@enduml

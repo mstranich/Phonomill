@@ -1,0 +1,37 @@
+@startuml
+skinparam backgroundColor #FAFBFE
+skinparam defaultFontName Segoe UI
+skinparam defaultFontColor #17304E
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam ArrowColor #56718C
+skinparam rectangleBorderColor #91A6C4
+skinparam rectangleBackgroundColor #EAF0FE
+rectangle "**A   Current**" {
+ rectangle "Browser segmentation" as A
+ rectangle "Cohere · Python" as AA
+ rectangle "Alignment · ONNX + Node" as AAA
+ A --> AA
+ AA --> AAA
+}
+rectangle "**B   Standalone server**" {
+ rectangle "Python segmentation" as B #CFF5E6
+ rectangle "Cohere · Python" as BB
+ rectangle "Alignment · ONNX + Node" as BBB
+ B --> BB
+ BB --> BBB
+}
+rectangle "**C   Python transcription**" {
+ rectangle "Python segmentation" as C #CFF5E6
+ rectangle "Cohere · Python" as CC
+ rectangle "Alignment · ONNX + Python" as CCC #CFF5E6
+ C --> CC
+ CC --> CCC
+}
+A -[hidden]right-> B
+B -[hidden]right-> C
+rectangle "**Compare**   Text at boundaries · word timing · latency · RAM · installation" as R #FFF0CB
+AAA --> R
+BBB --> R
+CCC --> R
+@enduml

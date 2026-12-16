@@ -38,7 +38,8 @@ export class Speakers {
     guesses;
     /** how often a guess agreed with the committed labelling */
     guessStats;
-    constructor(model) {
+    constructor(model, joinThreshold = JOIN) {
+        this.joinThreshold = joinThreshold;
         this.model = model;
         this.reset();
     }
@@ -572,7 +573,7 @@ export class Speakers {
                     continue;
                 const print = await model.embed(audioOf(Math.max(0, p.start - 0.05), p.end + 0.05));
                 const [id, sim] = this.nearest(print);
-                this.guesses.push({ start: p.start, end: p.end, speaker: sim >= JOIN ? id : null });
+                this.guesses.push({ start: p.start, end: p.end, speaker: sim >= this.joinThreshold ? id : null });
                 return true;
             }
         }
@@ -607,7 +608,7 @@ export class Speakers {
             Object.assign(this.clusters[empty], { sum: Float32Array.from(print), n: 1 });
             best = empty;
         }
-        else if (best < 0 || bestSim < JOIN) {
+        else if (best < 0 || bestSim < this.joinThreshold) {
             this.clusters.push({ sum: Float32Array.from(print), n: 1 });
             best = this.clusters.length - 1;
         }

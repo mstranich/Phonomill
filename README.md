@@ -1,30 +1,32 @@
 # Earforge
 
-Earforge es una herramienta de escritorio en desarrollo para transcripción y subtitulado de video. El proyecto prevé admitir múltiples backends, incluidas APIs compatibles con Whisper, y procesar archivos en lote para transcripciones masivas.
+Earforge is a local speech transcription and video subtitling tool under development. Planned features include a desktop app, a Whisper-compatible HTTP API and batch processing.
 
-## Estado actual
+[Visual design](docs/design/README.md) · [LeanSpec board](specs/README.md) · [Research](docs/research/README.md)
 
-La primera versión usa una interfaz web derivada de Earshot y un servidor que escucha en la interfaz local. Permite transcribir archivos, micrófono y audio de pestañas, reproducir audio con palabras sincronizadas, identificar hablantes, traducir y exportar transcripciones y subtítulos. Esta versión aporta la base para la aplicación de escritorio, la integración de otros backends y el procesamiento en lote.
+## Current features
 
-## Usar en Windows
+The Earshot-based WebUI connects to a local server. Transcribe files, microphone input or tab audio, follow words during playback, label speakers, translate transcripts and export text or subtitles.
 
-La instalación probada utiliza uv, Python 3.12, Node.js 26 y Chrome. Para GPU se necesita un controlador NVIDIA compatible con CUDA 12. Las bibliotecas CUDA y cuDNN del entorno están fijadas en uv.lock. Node ejecuta las rutinas de alineación y Bergamot sin instalar paquetes npm.
+## Run on Windows
+
+The tested setup uses uv, Python 3.12, Node.js 26 and Chrome. GPU inference requires a CUDA 12 compatible NVIDIA driver. uv.lock pins CUDA and cuDNN libraries. Node runs alignment and Bergamot without installing npm packages.
 
 ```powershell
 .\serve.ps1
 ```
 
-El lanzador abre el navegador y muestra la URL. Elige el primer puerto libre entre 8000 y 8009. Para volver siempre al mismo origen usá un puerto fijo. Las transcripciones, nombres de voces y preferencias son propios de cada perfil de navegador y origen, incluido el puerto. Los modelos se comparten en disco entre todos los puertos.
+The launcher opens the browser and prints the URL. It selects the first free port from 8000 through 8009. Use a fixed port to keep the same origin. Transcripts, speaker names and preferences belong to each browser profile and origin, including the port. All ports share the models on disk.
 
 ```powershell
 .\serve.ps1 --port 8001 --no-open
 ```
 
-En **Change** elegí Nano o Transcribe 2.0 (2B), CPU o GPU y pulsá **Load**. Con CUDA se puede elegir el decoder CPU o GPU y el encoder FP16 o FP32. Cambiar de motor recarga la página. **Measurements** muestra tiempos, actividad del motor, memoria de Python y VRAM ocupada en toda la GPU. **On this device** administra los modelos instalados y datos del navegador.
+Select **Change**, choose Nano or Transcribe 2.0 (2B), select CPU or GPU, then press **Load**. CUDA supports CPU or GPU decoding and FP16 or FP32 encoding. Switching engines reloads the page. **Measurements** shows timings, engine activity, Python memory and total VRAM usage across the GPU. **On this device** manages installed models and browser data.
 
-## Preparar otra instalación
+## Set up a new installation
 
-Después de obtener este repositorio y disponer de uv y Node en PATH, ejecutá desde la raíz:
+With uv and Node on PATH, run these commands from the repository root.
 
 ```powershell
 uv sync --locked
@@ -33,34 +35,36 @@ uv run earforge models install q4 large-q4 voice rt en-es es-en
 uv run --locked --offline earforge
 ```
 
-La instalación completa de estos modelos ocupa aproximadamente 3,2 GB, aparte del entorno Python. Se pueden instalar por separado. Cada paquete de voz de Cohere incluye ambos encoders, el decoder y el alineador. El instalador intenta reutilizar las revisiones correspondientes en la caché de Hugging Face. Los archivos faltantes se descargan a un temporal y se verifican por tamaño y hash cuando el catálogo lo proporciona.
+The listed models use about 3.2 GB in addition to the Python environment. You can install packages individually. Each Cohere speech package includes both encoders, the decoder and the aligner. The installer reuses matching revisions in the Hugging Face cache when available. It downloads missing files to temporary storage and checks file size and hashes when supplied by the catalog.
 
-Una vez instalados, los modelos se cargan desde `models/` sin buscar manifiestos remotos. La opción `--offline` de uv afecta al gestor de paquetes. La búsqueda de podcasts, la carga de medios externos y la instalación de idiomas nuevos requieren conexión. La traducción entre dos idiomas distintos del inglés usa inglés como puente y requiere ambas direcciones correspondientes.
+Installed models load from `models/` without remote manifest requests. The uv `--offline` flag applies to package management. Podcast search, remote media and new language downloads require a connection. Translation between two non-English languages goes through English and needs both translation directions along that route.
 
-## Arquitectura
+## Architecture
 
-- `serve.py` inicia FastAPI y ofrece la CLI. `earforge/app.py` sirve únicamente la WebUI, los recursos públicos y la API. No publica modelos, código Python ni el repositorio.
-- `js/engine.js` mantiene los contratos Speech y Voice. El navegador captura y decodifica medios, programa bloques según la reproducción, gestiona pausas y reintentos y presenta actualizaciones parciales. Cada bloque se envía como PCM mono de 16 kHz en float32 por WebSocket a `/api/speech`. No se escribe el audio recibido en disco.
-- `earforge/engine.py` realiza log-Mel, inferencia ONNX, decodificación con caché KV, control de repeticiones, detección de idioma, alineación ONNX y embeddings WeSpeaker. El servidor mantiene una configuración de reconocimiento activa y serializa la inferencia para limitar el uso de memoria. El alineador y WeSpeaker usan CPU. El navegador agrupa y nombra las voces.
-- Python administra procesos auxiliares Node por entrada y salida estándar para preservar el algoritmo original de tiempos por palabra y los modelos de Mozilla. Bergamot sigue usando WASM en el servidor. La interfaz pide las traducciones por HTTP y conserva el orden de las frases.
-- `earforge/catalog.py` contiene el instalador y el inventario local. Los catálogos de Cohere fijan las revisiones disponibles. El registro de traducción, la fuente Recursive y los ejemplos se distribuyen localmente.
+- `serve.py` starts FastAPI and exposes the CLI. `earforge/app.py` serves only the WebUI, public assets and API. Models, Python sources and the repository remain private.
+- `js/engine.js` implements Speech and Voice. The browser captures and decodes media, schedules chunks around playback, handles pauses and retries, and displays partial results. Each chunk travels to `/api/speech` over WebSocket as 16 kHz mono float32 PCM. The server keeps incoming audio in memory.
+- `earforge/engine.py` computes log-Mel features, runs ONNX inference and KV-cached decoding, checks repetitions, detects language, aligns words with ONNX and computes WeSpeaker embeddings. The server keeps one active recognition configuration and serializes inference to limit memory use. Alignment and WeSpeaker run on CPU. The browser groups and names speakers.
+- Python manages Node subprocesses through standard input and output for word timing and Mozilla translation models. Bergamot runs in WASM on the server. The UI requests translations over HTTP and preserves sentence order.
+- `earforge/catalog.py` manages installation and local inventory. Cohere catalogs pin model revisions. The translation registry, Recursive font and examples ship locally.
 
-## Validación
+[Reproducible CPU experiments](docs/research/README.md) cover ONNX contracts, speaker attribution and Nano and 2B performance.
+
+## Tests
 
 ```powershell
 uv run --offline --locked python -m pytest -q tests/test_api.py
 uv run --offline --locked ruff check earforge tests serve.py
 ```
 
-Para probar la interfaz usá un servidor local con los paquetes indicados, Google Chrome y un perfil temporal creado por Playwright. Ajustá la URL al puerto elegido.
+For browser testing, use an isolated local server with the packages above, Chrome and a temporary Playwright profile. Set the URL to match your port.
 
 ```powershell
 $env:EARFORGE_TEST_URL = "http://localhost:8001"
 uv run --offline --locked python -X utf8 tests/browser.py
 ```
 
-El ensayo bloquea solicitudes externas de la página, prueba el benchmark, el inventario y el modal, transcribe el ejemplo, comprueba SRT, JSON, Timeline, traducción y dictado con audio simulado, y cambia al modelo 2B en CPU. La captura física y la selección de pantalla requieren pruebas interactivas.
+The test blocks external page requests, exercises the benchmark, inventory and settings dialog, transcribes a sample, checks SRT, JSON, Timeline, translation and simulated dictation, then switches to 2B on CPU. Physical capture and screen selection require interactive testing.
 
-## Procedencia
+## Credits
 
-Earforge toma como punto de partida la interfaz y los módulos JavaScript del Space de [Earshot](https://github.com/rjwittams/earshot), con licencia [Apache 2.0](LICENSE). Los ejemplos de audio provienen del repositorio original y se cotejaron con los hashes de Git LFS. Los modelos mantienen sus licencias originales, entre ellos Cohere Transcribe 2 y WeSpeaker ResNet34 (CC BY 4.0). Ver también [Bergamot](vendor/bergamot/LICENSE) y [Recursive](assets/recursive-OFL.txt).
+Earforge builds on the UI and JavaScript modules from the [Earshot](https://github.com/rjwittams/earshot) Space under [Apache 2.0](LICENSE). Audio samples come from the upstream repository and were checked against Git LFS hashes. Models retain their original licenses, including Cohere Transcribe 2 and WeSpeaker ResNet34 (CC BY 4.0). See also [Bergamot](vendor/bergamot/LICENSE) and [Recursive](assets/recursive-OFL.txt).
