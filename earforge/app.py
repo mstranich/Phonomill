@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import catalog, engine, transcriptions
+from . import catalog, engine, streaming, transcriptions
 from .catalog import MODELS, ROOT
 
 app = FastAPI(docs_url=None, redoc_url=None)
@@ -254,6 +254,13 @@ def infer_file(model, audio, language, timestamps):
     return infer(
         {"model": model, "language": language, "mode": "verbatim", "timestamps": timestamps}, audio
     )
+
+
+@app.websocket(transcriptions.PATH)
+async def transcribe_stream(ws: WebSocket):
+    if not same_origin(ws):
+        return await ws.close()
+    await streaming.session(ws, infer)
 
 
 @app.post(transcriptions.PATH)

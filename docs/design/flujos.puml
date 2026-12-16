@@ -28,7 +28,8 @@ end
 S --> A : Full transcript
 A --> C : SRT or JSON
 == 002   Dictation session ==
-C -> A : Open WebSocket and start session
+C -> A : WS /v1/audio/transcriptions · start
+A --> C : ready
 loop While audio arrives
  C -> A : PCM
  A -> S : Buffer audio in a bounded window

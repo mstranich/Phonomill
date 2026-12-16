@@ -21,11 +21,11 @@ Which parts of transcription should move to Python so file processing and dictat
 
 | Variant | Segmentation and retries | Recognition | Word alignment |
 |---|---|---|---|
-| A · Current | Browser | Python ONNX | ONNX + Node |
+| A · Original | Browser | Python ONNX | ONNX + Node |
 | B · Standalone server | Python | Python ONNX | ONNX + Node |
 | C · Python | Python | Python ONNX | ONNX + Python |
 
-1. Reproduce A using [asr.js](../../js/asr.js), [guard.js](../../js/guard.js) and [live.js](../../js/live.js). Save cuts, output and timings locally. Use identical 16 kHz mono PCM, model, thread count, language and mode across variants.
+1. Reproduce A using js/asr.js, js/guard.js and js/live.js from commit `3ab119d`. The current WebUI already delegates live segmentation and retries to the server. Save cuts, output and timings locally. Use identical 16 kHz mono PCM, model, thread count, language and mode across variants.
 2. Prototype B without a browser. Keep A's rules and compare cuts, retries and text. Separate player scheduling from audio processing requirements.
 3. Compare B and C with the same encoder outputs and tokens. Compare CTC labels, word boundaries and errors against [align.js](../../js/align.js). Measure copies, base64 overhead and Node communication time.
 4. In a separate test, vary only the cutting strategy. Compare the 35-second baseline with overlapping audio and boundary reconciliation. Test silence, forced cuts and session closure for dictation. Keep the model fixed.

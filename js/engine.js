@@ -15,20 +15,22 @@ export class Speech extends Transcriber {
         engine.info = await api("load",engine.options);
         return engine;
     }
+    connect(options) {
+        const url = new URL("/v1/audio/transcriptions", location.href);
+        url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(url);
+        ws.onopen = () => ws.send(JSON.stringify({type:"start", ...this.options, ...options}));
+        return ws;
+    }
     transcribeChunk(audio,{language=null,mode="verbatim",timestamps=false,onToken}={}) {
         return exclusive(()=>new Promise((resolve,reject)=>{
-            const url = new URL("/api/speech",location.href);
-            url.protocol = location.protocol==="https:" ? "wss:" : "ws:";
-            const ws = new WebSocket(url);
-            ws.onopen = ()=>{
-                ws.send(JSON.stringify({...this.options,language,mode,timestamps,partial:!!onToken}));
-                ws.send(audio);
-            };
-            ws.onmessage = event=>{
-                const message = JSON.parse(event.data);
-                if (message.error) reject(Error(message.error));
-                else if (message.result) resolve(message.result);
-                else onToken?.(message.partial);
+            const ws = this.connect({input:"chunk", language, mode, timestamps, partial:!!onToken});
+            ws.onmessage = event => {
+                const msg = JSON.parse(event.data);
+                if (msg.type === "ready") ws.send(audio);
+                if (msg.type === "partial") onToken?.(msg.text);
+                if (msg.type === "error") reject(Error(msg.message));
+                if (msg.type === "final") resolve(msg);
             };
             ws.onclose = ()=>reject(Error("Speech server disconnected"));
         }));

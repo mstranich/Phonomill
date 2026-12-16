@@ -27,9 +27,9 @@ The spike follows the HTTP and WebSocket releases. It uses 35-second windows as 
 | Input | Initial contract | Output |
 |---|---|---|
 | File (001, implemented) | Multipart with file, model=nano, optional language and response_format | JSON with text by default, or SRT |
-| Dictation (002, planned) | Custom WebSocket with 16 kHz mono PCM | Revisable partials and ordered final results |
+| Dictation (002, implemented) | Custom WebSocket with 16 kHz mono PCM | Revisable partials and ordered final results |
 
-The nano alias selects Cohere Nano Q4 on CPU. See the [file API](../../README.md#whisper-compatible-file-transcription). The legacy /api/speech route remains available.
+The nano alias selects Cohere Nano Q4 on CPU. See the [file API](../../README.md#whisper-compatible-file-transcription). The WebUI uses the [public WebSocket](../../README.md#continuous-dictation) for live sessions and scheduled file chunks. The legacy /api/speech route remains available.
 
 ## Regenerate the diagrams
 

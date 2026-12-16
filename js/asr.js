@@ -1,11 +1,11 @@
 // Playback-aware scheduling stays beside the player. Python handles each chunk.
 import { SAMPLE_RATE } from "./features.js";
-import { guardedChunk } from "./guard.js";
-const CHUNK_S = 35, OVERLAP_S = 5, ENERGY_WIN = 1600;
+
+const CHUNK_S = 35, QUIET_SEARCH_S = 5, ENERGY_WIN = 1600;
 /** Split long audio at the quietest 0.1 s window in the last 5 s of each 35 s chunk (as transformers does). */
 export function splitAudio(audio) {
-    const size = CHUNK_S * SAMPLE_RATE, ctx = OVERLAP_S * SAMPLE_RATE;
-    if (audio.length <= (CHUNK_S - OVERLAP_S) * SAMPLE_RATE)
+    const size = CHUNK_S * SAMPLE_RATE, ctx = QUIET_SEARCH_S * SAMPLE_RATE;
+    if (audio.length <= (CHUNK_S - QUIET_SEARCH_S) * SAMPLE_RATE)
         return [{ start: 0, audio }];
     const chunks = [];
     let idx = 0;
@@ -55,7 +55,7 @@ export class Transcriber {
             const end = start + chunk.audio.length / SAMPLE_RATE;
             const [chars, secs] = segments.reduce(([c, d], x) => [c + x.text.length, d + x.end - x.start], [0, 0]);
             const rate = secs > 5 && chars ? chars / secs : 14; // characters a second
-            const r = await guardedChunk((a, o) => this.transcribeChunk(a, o), chunk.audio, {
+            const r = await this.transcribeChunk(chunk.audio, {
                 // the partial text has no timings yet: give it the span it likely covers at the pace heard so far, so
                 // it doesn't spread over the whole chunk and then shrink back as tokens arrive
                 language, mode, timestamps, onToken: (text) => onToken?.(segments, { start, end: Math.min(end, start + text.length / rate), text }),

@@ -67,17 +67,35 @@ with OpenAI(base_url="http://127.0.0.1:8001/v1", api_key="local", timeout=3600, 
 | `language` | Omit for detection per chunk or supply ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi or zh. |
 | `response_format` | Default `json` returns an object with `text`. Use `srt` for numbered UTF-8 subtitles with absolute times. |
 
-This endpoint implements a subset of the Whisper file API. Recognition runs in verbatim mode on CPU. The current engine shares one active configuration across clients. Switching between API and WebUI settings can reload the model. SRT uses word alignment when available and falls back to chunk times if alignment fails. The multipart response omits speaker labels. A missing model or `whisper-1` returns HTTP 400. The API follows the Whisper file request format and runs Cohere.
+This endpoint implements a subset of the Whisper file API. Recognition runs in verbatim mode on CPU. The current engine shares one active configuration across clients. Switching between API and WebUI settings can reload the model. SRT uses word alignment when available and falls back to chunk times if alignment fails. The multipart response omits speaker labels. Use WebSocket for streaming. A missing model or `whisper-1` returns HTTP 400. The API follows the Whisper file request format and runs Cohere.
 
 - Only use the loopback server. Local clients can submit requests without authentication. Other browser origins are rejected. The internal WebUI API retains its header checks.
 - The entire multipart request must fit within 2 GiB. Allow temporary disk space for one upload. FFmpeg reads the seekable temporary file directly and decodes progressively to 16 kHz mono PCM. No decoded audio file is written. The upload closes after processing. Disconnects are checked between chunks, so an in-progress inference may finish first.
 - The server returns the complete result after processing. Allow enough client timeout for long recordings. Quiet cuts use windows up to 35 seconds. Consecutive chunks do not share decoder context.
 - Errors use an `error` object. Check input fields or media for HTTP 400, request size for 413, decoder limits for 422 and local dependencies for 503. Unknown fields are rejected.
 
+## Continuous dictation
+
+Run `uv run --locked python examples/stream.py --language en` with the server on port 8001. The [example client](examples/stream.py) streams the bundled WAV at playback speed. See the [user guide](docs/user-guide/README.md#stream-audio) for setup.
+
+Connect to `ws://127.0.0.1:8001/v1/audio/transcriptions`. This is an Earforge WebSocket protocol. The multipart HTTP endpoint at the same path remains compatible with file clients.
+
+| Direction | Message |
+|---|---|
+| Client → server | `{"type":"start","model":"nano","language":"en"}`. Model is required. Optional language uses the file API codes. Default settings are CPU, verbatim mode, word timestamps and partial updates. |
+| Server → client | `{"type":"ready","model":"q4"}` acknowledges the session. The first inference may load weights. |
+| Client → server | Binary mono float32 PCM, little endian, 16 kHz. Send up to one second per frame. The example uses 100 ms. |
+| Server → client | `partial` replaces the previous text for the same integer `id`. Commit `final` once per ID. Read `text`, `start`, `end` and `words` in session seconds. A partial can change completely. |
+| Client → server | `{"type":"end"}` flushes remaining audio. Keep reading until `done`. Alternatively send `{"type":"cancel"}` to discard pending work and receive `cancelled`. |
+| Server → client | `error` carries a `message` and ends the session. A native inference already running may finish after cancellation. |
+
+Read and send concurrently. Silence or a forced quiet cut commits a turn. The server bounds queued input and skips tentative work when behind. Send `"partial":false` for finals only or `"timestamps":false` to skip word alignment. Browser file playback uses the same socket with `"input":"chunk"` for a single preselected PCM block up to 36 seconds. Its partial messages carry text only.
+
 ## Architecture
 
 - `serve.py` starts FastAPI and exposes the CLI. `earforge/app.py` serves only the WebUI, public assets and API. Models, Python sources and the repository remain private.
-- `js/engine.js` implements Speech and Voice. The browser captures and decodes media, schedules chunks around playback, handles pauses and retries, and displays partial results. Each chunk travels to `/api/speech` over WebSocket as 16 kHz mono float32 PCM. The server keeps incoming audio in memory.
+- The WebUI uses the public WebSocket API for files, microphone and tab audio. The browser keeps capture, resampling, local playback, file scheduling, saved segments and rendering. It sends PCM without uploading a second copy of the video. The legacy `/api/speech` route remains available.
+- `earforge/streaming.py` handles live voice activity, turn boundaries, partial revisions and final timestamps. File HTTP and WebSocket requests share inference and the retry policy in `earforge/transcriptions.py`.
 - `earforge/engine.py` computes log-Mel features, runs ONNX inference and KV-cached decoding, checks repetitions, detects language, aligns words with ONNX and computes WeSpeaker embeddings. The server keeps one active recognition configuration and serializes inference to limit memory use. Alignment and WeSpeaker run on CPU. The browser groups and names speakers.
 - Python manages Node subprocesses through standard input and output for word timing and Mozilla translation models. Bergamot runs in WASM on the server. The UI requests translations over HTTP and preserves sentence order.
 - `earforge/catalog.py` manages installation and local inventory. Cohere catalogs pin model revisions. The translation registry, Recursive font and examples ship locally.

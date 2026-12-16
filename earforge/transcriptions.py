@@ -146,7 +146,7 @@ def repeating(text):
 
 
 async def recognize(offset, audio, run, disconnected=None):
-    """Retry failed windows in temporal order for uploaded files."""
+    """Retry failed windows in temporal order for both HTTP and WebSocket."""
     pending = [(offset, audio, 0)]
     while pending:
         offset, audio, depth = pending.pop()

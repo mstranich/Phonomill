@@ -8,6 +8,7 @@ Turn a local audio or video file into a transcript or a subtitle file. For a fir
 | Create subtitles without opening a browser | [Save an SRT with PowerShell](#save-an-srt-with-powershell) |
 | Get plain transcript text from another application | [Use the Python SDK](#use-the-python-sdk) |
 | Connect an existing transcription client | [Configure a compatible client](#configure-a-compatible-client) |
+| Receive text while audio is playing | [Stream audio](#stream-audio) |
 | Fix a failed request | [Troubleshooting](#troubleshooting) |
 
 ## Start Earforge on Windows
@@ -133,6 +134,22 @@ To extract the first audio track without changing the source video, run the foll
 ~~~powershell
 ffmpeg -n -i "video.mp4" -map 0:a:0 -ac 1 -ar 16000 -c:a pcm_s16le "audio.wav"
 ~~~
+
+## Stream audio
+
+In the WebUI, select **Microphone** and press **Start listening**. Allow microphone access. Text may change while you speak. Pause to let Earforge finish a turn, or stop listening to flush the last words. The browser also supports **Tab or screen** when the browser offers audio sharing.
+
+To try the same service from Python, start Earforge on port 8001 and run the following in a second PowerShell window.
+
+~~~powershell
+uv run --locked python examples/stream.py --model nano --language en
+~~~
+
+The example sends the bundled recording at playback speed. To use another file, supply a mono 16 kHz PCM16 WAV after the script name. The client converts it to float32 before sending. Use `--model transcribe` for the installed 2B model.
+
+Read each **partial** as a replacement for the current turn. Keep only **final** lines for a transcript. The number after # identifies the turn. Times in parentheses show delay relative to the audio position.
+
+For integration, use the [Earforge WebSocket protocol](../../README.md#continuous-dictation). A client that only supports multipart HTTP can use file transcription.
 
 ## Troubleshooting
 

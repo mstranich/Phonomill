@@ -472,7 +472,7 @@ const GUESS_SHARE = 0.1, GUESS_MAX_BUSY = 0.9;
 let guessing = false;
 const guessRuns = [];
 function guessSpeakers(session, pending) {
-    if (!speakers || guessing || !pending?.length || session.queue.length)
+    if (!speakers || guessing || !pending?.length)
         return;
     const now = performance.now();
     while (guessRuns.length && guessRuns[0][0] < now - 10000)
@@ -1459,9 +1459,7 @@ function setEmpty(on, message) {
 function highlight() { tview.setPlayhead(player.src ? player.currentTime : null); }
 /** The audio the tentative text covers: from the first utterance not yet committed up to now. */
 function pendingSpan(s, finals) {
-    const starts = [...s.queue.map((q) => q.start), ...(s.seg ? [s.seg.start] : [])].map((x) => x / SAMPLE_RATE);
-    const end = s.total / SAMPLE_RATE;
-    return { start: starts.length ? Math.min(...starts) : finals.at(-1)?.end ?? 0, end };
+    return {start: s.pending?.start ?? finals.at(-1)?.end ?? 0, end:s.total / SAMPLE_RATE};
 }
 // ---- live -------------------------------------------------------------------------------------------------
 let demoMeta = null; // the playing demo clip's title, source and voices
@@ -1484,7 +1482,7 @@ async function toggleLive(demoClip, { tab = false, meta = null } = {}) {
         const session = live;
         $("start").disabled = true;
         $("status").textContent = "Finishing the last sentence…";
-        const { finals, audio: rec } = await live.stop();
+        const { finals, audio: rec, error } = await live.stop();
         live = null;
         segments = finals;
         audio = rec;
@@ -1506,9 +1504,9 @@ async function toggleLive(demoClip, { tab = false, meta = null } = {}) {
             addMedia({ id: `rec${++mediaCount}`, kind: "recording", label: `${session.tab ? "Tab recording" : "Recording"} ${n}, ${minutes(rec.length / SAMPLE_RATE)}`,
                 name: "recording", loaded: { blob: wavBlob(rec), audio: rec, meta: null, print: null } });
         }
-        $("status").textContent = wasMedia
+        $("status").textContent = error || (wasMedia
             ? `Done, ${minutes(rec.length / SAMPLE_RATE)}. Play it back, or choose Run ahead to transcribe it again in one pass.`
-            : `Recorded ${minutes(rec.length / SAMPLE_RATE)}. Play it back; it's also under Media, to transcribe again in one pass.`;
+            : `Recorded ${minutes(rec.length / SAMPLE_RATE)}. Play it back; it's also under Media, to transcribe again in one pass.`);
         busy = false;
         updateButtons();
         return;
@@ -1566,7 +1564,7 @@ async function toggleLive(demoClip, { tab = false, meta = null } = {}) {
             return clearInterval(tick);
         const d = session.debug();
         $("status").textContent = `${meta ? meta.title : demoClip ? "Playing" : tab ? "Listening to the tab" : "Listening"}, ${d.heard.toFixed(0)} s heard, ${d.finals} sentence${d.finals === 1 ? "" : "s"} committed` +
-            `${d.inSpeech ? ", hearing speech" : ""}${d.queued ? `, ${d.queued} waiting for the model` : ""}` +
+            `${d.inSpeech ? ", hearing speech" : ""}` +
             `${session.media && d.partialGapS && d.partialGapS > 0.45 ? `, tentative text every ${d.partialGapS.toFixed(1)} s` : ""}.`;
     }, 250);
     try {

@@ -16,6 +16,8 @@ def run():
         )
         page = browser.new_page(viewport={"width": 1360, "height": 890})
         errors, calls = [], []
+        sockets = []
+        page.on("websocket", lambda ws: sockets.append(ws.url))
         page.on("pageerror", lambda err: errors.append(str(err)))
         page.on("response", lambda r: calls.append((r.url, r.status)))
 
@@ -80,6 +82,8 @@ def run():
         page.click("input[value=timeline] + span")
         page.wait_for_selector(".tv-strip")
         page.click("input[value=script] + span")
+        assert sockets and all(url.endswith("/v1/audio/transcriptions") for url in sockets)
+        sockets.clear()
         page.evaluate("fakeMic('/assets/bench.wav')")
         page.click("input[value=mic] + span")
         page.click("#start")
@@ -89,6 +93,7 @@ def run():
         print("Live:", page.inner_text("#tview")[:90], flush=True)
         page.click("#start")
         page.wait_for_function("document.querySelector('#status').textContent.includes('Recorded')")
+        assert len(sockets) == 1 and sockets[0].endswith("/v1/audio/transcriptions")
         page.click("#engineBtn")
         page.check("input[name=model][value=large-q4]")
         page.check("input[name=device][value=cpu]")

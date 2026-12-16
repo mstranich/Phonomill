@@ -7,7 +7,7 @@ skinparam roundcorner 12
 skinparam ArrowColor #56718C
 skinparam rectangleBorderColor #91A6C4
 skinparam rectangleBackgroundColor #EAF0FE
-rectangle "**A   Current**" {
+rectangle "**A   Original**" {
  rectangle "Browser segmentation" as A
  rectangle "Cohere · Python" as AA
  rectangle "Alignment · ONNX + Node" as AAA

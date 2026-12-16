@@ -90,7 +90,7 @@ def decode(ids):
 
 
 def trim(out, capped=False):
-    # Match the thresholds in js/guard.js for repetitive tails.
+    # Keep the original Earshot thresholds for repetitive tails.
     for n in range(1, min(len(out) // 3, 256 if capped else 128) + 1):
         copies = max(3, (32 + n - 1) // n) if capped else max(4, (min(192, max(64, 8 * n)) + n - 1) // n)
         if len(out) >= n * copies and out[-n * copies :] == out[-n:] * copies:
