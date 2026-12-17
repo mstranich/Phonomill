@@ -38,6 +38,13 @@ def run():
             )
             print(page.inner_text("#modelStatus"), flush=True)
 
+        page.click("#engineBtn")
+        page.check("input[name=device][value=cpu]")
+        page.fill("#idleSeconds", "120")
+        page.click("#engineApply")
+        ready()
+        assert "RAM" in page.inner_text("#modelStatus")
+        page.reload()
         ready()
         page.click("#measureBtn")
         page.click("#benchRun")
@@ -52,8 +59,7 @@ def run():
         assert page.locator("#fsModel input").count() == 2
         if os.getenv("EARFORGE_SHOTS"):
             page.screenshot(path="models/modal.png")
-        with page.expect_navigation():
-            page.click("#engineApply")
+        page.click("#engineApply")
         ready()
         page.click("input[value=media] + span")
         page.click("input[value=ahead] + span")
@@ -80,6 +86,9 @@ def run():
         print("Spanish:", page.locator(".tv-tr").first.inner_text()[:90], flush=True)
         if os.getenv("EARFORGE_SHOTS"):
             page.screenshot(path="models/ui.png")
+        page.click("#unloadBtn")
+        page.wait_for_function("document.querySelector('#modelStatus').textContent.includes('unloaded')")
+        assert "blogs" in page.inner_text("#tview")
         page.click("input[value=timeline] + span")
         page.wait_for_selector(".tv-strip")
         page.click("input[value=script] + span")
@@ -95,13 +104,42 @@ def run():
         page.click("#start")
         page.wait_for_function("document.querySelector('#status').textContent.includes('Recorded')")
         assert len(sockets) == 1 and sockets[0].endswith("/v1/audio/transcriptions")
+        # Exercise two scheduled blocks on one socket, including an unload
+        # requested after the first final result.
+        sockets.clear()
+        result = page.evaluate("""async () => {
+            const pcm = new Float32Array(40*16000).fill(0.1);
+            const states = [];
+            await app.asr.transcribe(pcm, {language:"en", onSegment:async () => {
+                const response = await fetch("/api/unload", {method:"POST",headers:{"X-Earforge":"1"}});
+                states.push(await response.json());
+            }});
+            return states;
+        }""")
+        assert len(sockets) == 1 and len(result) == 2
+        assert result[0]["unloading"] and result[0]["pid"] == result[1]["pid"]
+        page.wait_for_function("document.querySelector('#modelStatus').textContent.includes('unloaded')")
         page.click("#engineBtn")
         page.check("input[name=model][value=large-q4]")
         page.check("input[name=device][value=cpu]")
-        with page.expect_navigation():
-            page.click("#engineApply")
+        page.click("#engineApply")
+        page.wait_for_function(
+            "document.querySelector('#modelStatus').textContent.includes('2B) is ready')"
+        )
         ready()
-        assert "CPU" in page.inner_text("#modelStatus") and "large-q4" in page.url
+        assert "CPU" in page.inner_text("#modelStatus")
+        assert page.evaluate("app.asr.options.model") == "large-q4"
+        assert "Recorded" in page.inner_text("#status")
+        page.click("#engineBtn")
+        page.click("#engineUnload")
+        page.wait_for_function(
+            "document.querySelector('#engineStatus').textContent.includes('unloaded')"
+        )
+        page.reload()
+        page.wait_for_function("document.querySelector('#modelStatus').textContent.includes('unloaded')")
+        page.click("#engineBtn")
+        assert page.is_checked("input[name=model][value=large-q4]")
+        assert page.input_value("#idleSeconds") == "120"
         assert not [x for x in calls if x[1] >= 400 or "manifest.json" in x[0]], calls
         assert not errors, errors
         print("PASS", flush=True)

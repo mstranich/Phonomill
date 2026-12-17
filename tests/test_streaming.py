@@ -106,3 +106,18 @@ def test_cancel_and_invalid(monkeypatch):
         ws.send_bytes(b"bad")
         assert ws.receive_json()["type"] == "error"
     assert not blocks
+
+
+def test_scheduled_chunks_hold_one_job(monkeypatch):
+    blocks = fake_engine(monkeypatch)
+    with client.websocket_connect(PATH) as ws:
+        begin(ws, input="chunks")
+        for i in range(2):
+            ws.send_bytes(np.full(2 * RATE, 0.1, "<f4").tobytes())
+            event = ws.receive_json()
+            assert event["type"] == "final" and event["id"] == i
+            assert event["start"] == 0 and event["end"] == 2
+            assert app.runtime.status()["jobs"] > 0
+        ws.send_json({"type": "end"})
+        assert ws.receive_json()["type"] == "done"
+    assert len(blocks) == 2

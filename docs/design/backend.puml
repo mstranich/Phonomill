@@ -12,12 +12,17 @@ rectangle "External clients\nFiles · live PCM" as Clients
 rectangle "Python server" {
  rectangle "FastAPI\nHTTP · WebSocket · legacy routes" as API #CFF5E6
  rectangle "Audio and sessions\nFFmpeg · turns · retries" as Audio
+ rectangle "Runtime\nSession queue · idle timer · process memory" as Runtime
+ rectangle "Python worker · CPU or CUDA" {
  rectangle "Speech and voice\nCohere · WeSpeaker · ONNX Runtime" as ASR
  rectangle "Word timing\nCTC · NumPy · boundary refinement" as Align #CFF5E6
+ }
  rectangle "Translation\nPython bindings · Wasmtime" as Host #CFF5E6
  rectangle "Bergamot 0.4.9\nDirect or English pivot" as MT
  API --> Audio
- Audio --> ASR
+ Audio --> Runtime
+ API --> Runtime : load / unload / status
+ Runtime --> ASR : PCM / results
  ASR --> Align : alignment tensors
  API --> Host : text
  Host --> MT

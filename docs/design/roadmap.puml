@@ -14,8 +14,8 @@ rectangle "**002**   Live dictation\nWebSocket · partial and final results" as 
 rectangle "**003**   Architecture spike\nCPU comparison" as C #CFF5E6
 rectangle "**004**   Python backend\nAlignment and translation without Node" as M #CFF5E6
 rectangle "**Research**   Cut boundaries\nOverlap and word reconciliation" as R #FFF0CB
-rectangle "**005**   Models and memory\nCPU and GPU · load and unload" as D
-rectangle "**006**   WebUI\nFiles · dictation · settings" as E
+rectangle "**005**   Models and memory\nWebUI · CPU and GPU · load and unload" as D #CFF5E6
+rectangle "**006**   WebUI\nFiles · dictation · saved settings" as E
 rectangle "**007**   Speaker diarization\nThreshold · corrections · SRT" as F
 rectangle "**008**   Desktop app\nDirect disk access" as G
 rectangle "**009**   Batch processing\nRecoverable queue" as H

@@ -1,8 +1,8 @@
 import asyncio
 import json
 import os
-import threading
 from collections import deque
+from contextlib import asynccontextmanager
 from time import perf_counter
 from urllib.parse import urlsplit
 
@@ -16,11 +16,21 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import catalog, engine, streaming, transcriptions
+from . import catalog, streaming, transcriptions
 from .bergamot import Translator
-from .catalog import MODELS, ROOT
+from .catalog import ROOT
+from .runtime import Busy, Runtime
 
-app = FastAPI(docs_url=None, redoc_url=None)
+
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        runtime.unload()
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 for directory in ["js", "assets"]:
     app.mount("/" + directory, StaticFiles(directory=ROOT / directory))
@@ -34,8 +44,7 @@ if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
         pass
 
 translator = Translator()
-lock = threading.Lock()
-active = voice = config = None
+runtime = Runtime(gpu)
 runs = deque(maxlen=500)
 peak = 0
 
@@ -123,47 +132,37 @@ async def download(key: str):
 
 @app.delete("/api/models/{key}")
 def remove(key: str):
-    global active, voice, config
     if key not in catalog.FILES:
         raise HTTPException(404)
-    with lock:
-        if config and key == config[0]:
-            active = config = None
-        elif key == "voice":
-            voice = None
-        elif key == "rt" or key in catalog.TRANSLATIONS:
-            translator.remove(key)
-            return True
-        catalog.remove(key)
+    if key == "rt" or key in catalog.TRANSLATIONS:
+        translator.remove(key)
+    else:
+        try:
+            runtime.remove(key)
+        except Busy as exc:
+            raise HTTPException(409, str(exc)) from exc
     return True
 
 
-def get_engine(opts):
-    global active, config
-    key = opts["model"]
-    cuda = bool(gpu and opts.get("gpu"))
-    wanted = (key, cuda, cuda and opts.get("half", True), cuda and opts.get("decoderGpu", False))
-    if config != wanted:
-        active = config = None
-        active = engine.Speech(*wanted)
-        config = wanted
-    return active
+@app.get("/api/engine")
+def status():
+    return runtime.status()
+
+
+@app.post("/api/unload")
+def unload():
+    runtime.unload()
+    return runtime.status()
 
 
 @app.post("/api/load")
 def load(opts: dict):
-    with lock:
-        try:
-            model = get_engine(opts)
-        except Exception as e:
-            raise HTTPException(422, str(e)) from e
-        return {
-            "device": "cuda" if config[1] else "cpu",
-            "decoderDevice": "CUDA" if config[3] else "CPU",
-            "encoderFile": model.encoder_file,
-            "persisted": True,
-            "source": "from local disk",
-        }
+    try:
+        return runtime.load(opts)
+    except Busy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.websocket("/api/speech")
@@ -179,21 +178,8 @@ async def speech(ws: WebSocket):
         def emit(text):
             asyncio.run_coroutine_threadsafe(ws.send_json({"partial": text}), loop).result(timeout=15)
 
-        def run():
-            with lock:
-                start = perf_counter()
-                try:
-                    return get_engine(opts).run(
-                        audio,
-                        opts.get("language"),
-                        opts["mode"],
-                        opts["timestamps"],
-                        emit if opts["partial"] else lambda _: None,
-                    )
-                finally:
-                    runs.append((start, perf_counter()))
-
-        result = await run_in_threadpool(run)
+        async with runtime.reserve(opts):
+            result = await run_in_threadpool(infer, opts, audio, emit if opts["partial"] else None)
         await ws.send_json({"result": result})
         await ws.close()
     except WebSocketDisconnect:
@@ -217,17 +203,10 @@ def pcm(data):
 async def voiceprint(req: Request):
     audio = pcm(await req.body())
 
-    def run():
-        global voice
-        with lock:
-            if voice is None:
-                voice = engine.session(MODELS / "voice/voice.onnx", False)
-            start = perf_counter()
-            vec = engine.embed(voice, audio)
-            runs.append((start, perf_counter()))
-            return {"print": vec, "ms": (perf_counter() - start) * 1000}
-
-    return await run_in_threadpool(run)
+    start = perf_counter()
+    vec = await run_in_threadpool(runtime.run, None, audio)
+    runs.append((start, perf_counter()))
+    return {"print": vec, "ms": (perf_counter() - start) * 1000}
 
 
 @app.post("/api/translate")
@@ -239,21 +218,17 @@ def translate(data: dict):
 
 
 def infer(opts, audio, emit=None):
-    with lock:
-        start = perf_counter()
-        try:
-            speech = get_engine(opts)
-            return speech.run(
-                audio, opts.get("language"), opts["mode"], opts["timestamps"], emit or (lambda _: None)
-            )
-        except Exception as exc:
-            raise transcriptions.RequestError(
-                f"Cannot run {opts['model']}. Check the local model installation.",
-                503,
-                "model",
-            ) from exc
-        finally:
-            runs.append((start, perf_counter()))
+    start = perf_counter()
+    try:
+        return runtime.run(opts, audio, emit)
+    except Exception as exc:
+        raise transcriptions.RequestError(
+            f"Cannot run {opts['model']}. Check the local model installation and device.",
+            503,
+            "model",
+        ) from exc
+    finally:
+        runs.append((start, perf_counter()))
 
 
 def infer_file(model, audio, language, timestamps):
@@ -266,9 +241,9 @@ def infer_file(model, audio, language, timestamps):
 async def transcribe_stream(ws: WebSocket):
     if not same_origin(ws):
         return await ws.close()
-    await streaming.session(ws, infer)
+    await streaming.session(ws, infer, runtime.reserve)
 
 
 @app.post(transcriptions.PATH)
 async def transcribe_file(request: Request):
-    return await transcriptions.handle(request, infer_file)
+    return await transcriptions.handle(request, infer_file, runtime.reserve)

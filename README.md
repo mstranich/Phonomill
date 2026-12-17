@@ -22,7 +22,7 @@ The launcher opens the browser and prints the URL. It selects the first free por
 .\serve.ps1 --port 8001 --no-open
 ```
 
-Select **Change**, choose Nano or Transcribe 2.0 (2B), select CPU or GPU, then press **Load**. CUDA supports CPU or GPU decoding and FP16 or FP32 encoding. Switching engines reloads the page. **Measurements** shows timings, engine activity, Python memory and total VRAM usage across the GPU. **On this device** manages installed models and browser data.
+Select **Change**, choose Nano or Transcribe 2.0 (2B), select CPU or GPU, then press **Load**. CUDA supports CPU or GPU decoding and FP16 or FP32 encoding. **Unload** releases the speech worker and keeps the current file, transcript and installed models. The next transcription loads the worker on demand. The default idle timeout is 600 seconds. Set it to 0 to disable automatic unloading. **Measurements** shows timings, engine activity, Python memory and total VRAM usage across the GPU. **On this device** manages installed models and browser data.
 
 ## Set up a new installation
 
@@ -89,13 +89,14 @@ Connect to `ws://127.0.0.1:8001/v1/audio/transcriptions`. This is an Earforge We
 | Client → server | `{"type":"end"}` flushes remaining audio. Keep reading until `done`. Alternatively send `{"type":"cancel"}` to discard pending work and receive `cancelled`. |
 | Server → client | `error` carries a `message` and ends the session. A native inference already running may finish after cancellation. |
 
-Read and send concurrently. Silence or a forced quiet cut commits a turn. The server bounds queued input and skips tentative work when behind. Send `"partial":false` for finals only or `"timestamps":false` to skip word alignment. Browser file playback uses the same socket with `"input":"chunk"` for a single preselected PCM block up to 36 seconds. Its partial messages carry text only.
+Read and send concurrently. Silence or a forced quiet cut commits a turn. The server bounds queued input and skips tentative work when behind. Send `"partial":false` for finals only or `"timestamps":false` to skip word alignment. Use `"input":"chunk"` for a single preselected PCM block up to 36 seconds. Browser file playback uses `"input":"chunks"` to send successive blocks in playback priority order on one socket. Each final has block-relative times. Send `{"type":"end"}` after the last final. Both modes send text-only partials.
 
 ## Architecture
 
 - `serve.py` starts FastAPI and exposes the CLI. `earforge/app.py` serves only the WebUI, public assets and API. Models, Python sources and the repository remain private.
 - The WebUI uses the public WebSocket API for files, microphone and tab audio. The browser keeps capture, resampling, local playback, file scheduling, saved segments and rendering. It sends PCM without uploading a second copy of the video. The legacy `/api/speech` route remains available.
 - `earforge/streaming.py` handles live voice activity, turn boundaries, partial revisions and final timestamps. File HTTP and WebSocket requests share inference and the retry policy in `earforge/transcriptions.py`.
+- `earforge/runtime.py` owns the speech process. The WebUI reads `GET /api/engine` and sends `POST /api/load` (for example `{"model":"q4","gpu":false,"idleSeconds":600}`) or `POST /api/unload` with `X-Earforge: 1`. Status distinguishes the selected settings from the loaded worker and reports its PID, RSS and VRAM in bytes when available. A busy worker defers unloading until all reservations finish. Explicit Load returns 409 during active jobs.
 - `earforge/engine.py` computes log-Mel features, runs ONNX inference and KV-cached decoding, checks repetitions, detects language, aligns words with ONNX and computes WeSpeaker embeddings. The server keeps one active recognition configuration and serializes inference to limit memory use. Alignment and WeSpeaker run on CPU. The browser groups and names speakers.
 - `earforge/alignment.py` aligns words directly on NumPy tensors. `earforge/bergamot.py` hosts the pinned Bergamot WebAssembly module in Wasmtime and uses the existing Mozilla translation packages. The UI requests translations over HTTP and preserves sentence order.
 - `earforge/catalog.py` manages installation and local inventory. Cohere catalogs pin model revisions. The translation registry, Recursive font and examples ship locally.

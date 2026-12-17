@@ -8,15 +8,15 @@ Numbers indicate delivery order. Arrows show direct dependencies. Green marks co
 
 [PlantUML source](roadmap.puml) · [LeanSpec board](../../specs/README.md)
 
-Start the HTTP server manually from 001. After 003, [004](../../specs/004-python-backend/README.md) migrates the backend to Python. Model management follows in 005. The service and tray arrive in 011 and 012. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
+Start the HTTP server manually from 001. After 003, [004](../../specs/004-python-backend/README.md) migrates the backend to Python. [005](../../specs/005-modelos-memoria/README.md) adds runtime controls to the WebUI. [006](../../specs/006-webui/README.md) covers persistent settings. The service and tray arrive in 011 and 012. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
 
-## Python backend · 004
+## Python backend · 004 and 005
 
 ![Server components and local runtimes](backend.svg)
 
 [PlantUML source](backend.puml) · [CPU checks](../research/migration.md)
 
-The UI schedules file chunks around playback. The HTTP endpoint handles a whole file. Both paths share the decoder and aligner. Translation runs in a separate, serialized Wasmtime store in the Python process.
+The UI schedules file chunks around playback. The HTTP endpoint handles a whole file. Both paths share the decoder and aligner. The server reserves one worker profile for each complete file or dictation session. Compatible jobs share it and serialize ONNX calls. A profile change stops the previous process first. Manual and idle unloading release the worker while the WebUI stays connected. Translation runs in a separate, serialized Wasmtime store in the server process.
 
 ## Historical comparison · 003
 

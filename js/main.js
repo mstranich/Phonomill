@@ -662,9 +662,45 @@ const voiceUrl = () => "/voice", VOICE_BYTES = 26530309;
 const modelDir = id => id;
 const modelName = (id) => MODELS.find((m) => m.id === id)?.name || id;
 $("engineName").textContent = modelName(choice.model);
-// The model loads at once if it's stored on this device (or was just chosen in the engine dialog). Otherwise the
-// page says how much it downloads and waits for something that needs it: Transcribe, Start listening, a dropped file
-// or a podcast episode (or "Download now"). Nothing else on the page changes, so nothing moves.
+// A client can stay attached after the server frees its worker. Its next
+// transcription starts the worker without losing the current media or transcript.
+let idleSeconds = 600, resident = null, revision = 0;
+function showEngine(state) {
+    resident = state;
+    const loaded = state.loaded;
+    const device = loaded?.device === "cuda" ? "GPU" : "CPU";
+    const name = loaded ? modelName(loaded.model) : modelName(choice.model);
+    const memory = state.pid ? ` RAM ${state.rss == null ? "unavailable" : mb(state.rss)} / VRAM ${state.vram == null ? "unavailable" : mb(state.vram)}` : "";
+    const status = state.loading ? "Loading speech model…" : loaded ? `${name} is ready on the ${device}.` : "Speech model unloaded. Loads on next use.";
+    const message = state.unloading ? "Waiting for jobs to finish before unloading." : status;
+    $("engineStatus").textContent = message + memory;
+    $("unloadBtn").hidden = !state.pid;
+    $("engineUnload").disabled = $("unloadBtn").disabled = !state.pid || state.unloading;
+    $("engineApply").disabled = !!state.jobs || busy || !!live || modelWait === "loading";
+    if (modelWait !== "ready") return;
+    $("engineName").textContent = loaded ? `${name} on the ${device}` : name;
+    if ($("modelStatus").textContent !== message + memory) $("modelStatus").textContent = message + memory;
+}
+async function refreshEngine() {
+    const id = ++revision;
+    try {
+        const state = await api("engine");
+        if (revision === id) showEngine(state);
+    } catch (e) {
+        if (revision === id) $("engineStatus").textContent = $("modelStatus").textContent = asError(e).message;
+    }
+}
+async function unloadModel() {
+    ++revision;
+    try {
+        showEngine(await api("unload", {}));
+    } catch (e) {
+        $("engineStatus").textContent = $("modelStatus").textContent = asError(e).message;
+    }
+}
+$("engineUnload").onclick = $("unloadBtn").onclick = unloadModel;
+setInterval(() => { if (!document.hidden) refreshEngine(); }, 2000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshEngine(); });
 /** Runs then once the model is ready, downloading it first if need be. */
 function withModel(then) {
     if (asr) {
@@ -694,18 +730,21 @@ function models() {
         return m;
     }));
 }
-let t0 = 0, modelBytes = -1; // what's left to download (-1: not known)
+let modelBytes = -1; // what's left to download (-1: not known)
 function loadModel() {
     modelWait = "loading";
+    ++revision;
+    $("modelBarWrap").classList.remove("done");
+    $("modelBar").style.width = "0%";
     updateButtons();
     // a known download shows on the progress line; otherwise (stored, or not known) this line and the bar say how it goes
     const job = modelBytes > 0 ? track(modelName(choice.model)) : null;
     $("modelStatus").textContent = job ? `Downloading ${modelName(choice.model)}. This happens once; afterwards it loads from this device.` : `Loading ${modelName(choice.model)}…`;
-    t0 = performance.now();
+
     models().then((m) => Speech.load(m, {
         model: choice.model,
         dir: modelDir(choice.model),
-        device: choice.device === "cpu" ? "cpu" : "auto",
+        device: choice.device, idleSeconds,
         decoderDevice: choice.decoder || "cuda",
         encoder: choice.encoder,
         onProgress: (got, total) => {
@@ -723,13 +762,12 @@ function loadModel() {
     })).then((s) => {
         job?.done();
         asr = s;
+        modelWait = "ready";
+        modelBytes = 0;
         const t = s.info;
         $("modelBar").style.width = "100%";
         $("modelBarWrap").classList.add("done");
-        const secs = ((performance.now() - t0) / 1000).toFixed(1);
-        const where = t.device === "cuda" ? "the GPU" : "the CPU";
-        $("modelStatus").textContent = `${modelName(choice.model)} is ready on ${where}, loaded from local disk in ${secs} s.`;
-        $("engineName").textContent = `${modelName(choice.model)} on ${where}`;
+        refreshEngine();
         $("benchOrtLabel").hidden = t.device !== "cuda";
         updateButtons();
         readout();
@@ -737,11 +775,15 @@ function loadModel() {
         afterLoad = null;
         if (then)
             then();
-        else
-            fromLink();
+        else if (!initialLinkHandled) fromLink();
+        initialLinkHandled = true;
     }).catch((e) => {
         job?.done();
         console.error(e);
+        modelWait = "error";
+        afterLoad = null;
+        updateButtons();
+        refreshEngine();
         $("modelStatus").innerHTML = "";
         const err = document.createElement("span");
         err.className = "err";
@@ -749,16 +791,32 @@ function loadModel() {
         $("modelStatus").append(err);
     });
 }
+let initialLinkHandled = false;
 (async () => {
-    await null; // let the rest of this module run first: loading straight away updates controls declared below
-    const chosen = sessionStorage.getItem("loadModel") === "1"; // Load in the engine dialog
-    sessionStorage.removeItem("loadModel");
-
-    // Show an explicit error during load if inventory is unavailable.
+    const [state, usage] = await Promise.all([api("engine"), api("usage")]);
+    const saved = state.selected;
+    idleSeconds = state.idleSeconds;
+    if (saved) {
+        if (!params.has("model")) choice.model = saved.model;
+        if (!params.has("device")) choice.device = saved.gpu ? "cuda" : "cpu";
+        choice.decoder ||= saved.decoderGpu ? "cuda" : "cpu";
+        choice.encoder ||= saved.half === false ? "fp32" : "fp16";
+    }
+    if (!usage.gpu) choice.device = "cpu";
+    $("engineName").textContent = modelName(choice.model);
     const bytes = await modelDownload(choice.model).catch(() => -1);
     modelBytes = bytes;
-    if (chosen || bytes <= 0 || afterLoad)
-        return loadModel(); // stored, unknown, or asked for while this was checking
+    if (afterLoad || bytes < 0) return loadModel();
+    if (!bytes) {
+        asr = Speech.client(await models(), { ...choice, decoderDevice: choice.decoder || "cuda" });
+        modelWait = "ready";
+        $("modelBarWrap").classList.add("done");
+        $("benchOrtLabel").hidden = choice.device !== "cuda";
+        showEngine(state);
+        updateButtons();
+        initialLinkHandled = true;
+        return fromLink();
+    }
     modelWait = "click";
     updateButtons();
     const st = $("modelStatus"), now = document.createElement("button");
@@ -769,8 +827,13 @@ function loadModel() {
     now.onclick = () => { if (modelWait === "click")
         loadModel(); };
     st.append(now);
-})();
+})().catch(e => {
+    modelWait = "error";
+    $("modelStatus").textContent = asError(e).message;
+    updateButtons();
+});
 function updateButtons() {
+    $("engineBtn").disabled = modelWait === "loading" || modelWait === "check";
     const idle = asr && !busy && !live;
     for (const r of document.querySelectorAll("input[name=source], input[name=pace]"))
         r.disabled = !!live || busy;
@@ -1048,7 +1111,7 @@ const exampleShown = () => (source === "media" ? MEDIA.find((m) => m.id === medi
 function stateLink() {
     const p = new URLSearchParams();
     for (const k of ["model", "device", "decoder", "encoder", "models"]) {
-        const v = params.get(k);
+        const v = choice[k] || params.get(k);
         if (v)
             p.set(k, v);
     } // the engine
@@ -1692,7 +1755,11 @@ function readout() {
     // the peak and the quota are reported along with the bytes and the usage
     dl($("memory"), [
         ["Total GPU memory in use", m.gpuBytes != null ? `${mb(m.gpuBytes)} (peak ${mb(m.gpuPeakBytes)})` : "no CUDA"],
-        ["Python memory", m.rss ? mb(m.rss) : "not reported"],
+        ["Python server RAM", m.rss ? mb(m.rss) : "not reported"],
+        ...(resident?.pid ? [
+            ["Speech worker RAM", resident.rss == null ? "not reported" : mb(resident.rss)],
+            ["Speech worker VRAM", resident.vram == null ? "not reported" : mb(resident.vram)],
+        ] : []),
         ["Page memory", page ?? "not reported"],
         ["Browser storage", m.storageUsed != null ? `${mb(m.storageUsed)} of ${mb(m.storageQuota)}` : "not reported"],
         ...(m.deviceMemoryGB ? [["Device memory", `${m.deviceMemoryGB} GB or more`]] : []),
@@ -1741,7 +1808,7 @@ async function storeGroups() {
         id: m.id, name: m.name, bytes: have[m.id] || sizes[i], stored: !!have[m.id],
         // (a download that was stopped keeps the files it finished; more than the size is other versions' files)
         sub: have[m.id] && sizes[i] && have[m.id] < sizes[i] * 0.95 ? `Partly downloaded: ${fmtBytes(have[m.id])} of ${fmtBytes(sizes[i])}. ${m.why}` : m.why,
-        tag: m.id === choice.model ? (asr ? "In use" : "Chosen") : undefined,
+        tag: m.id === resident?.loaded?.model ? "In use" : m.id === choice.model ? "Chosen" : undefined,
         remove: m.id === choice.model ? undefined : () => deleteStoredModel(modelDir(m.id)),
         get: () => fetching(m.name, (p) => fetchModel(modelDir(m.id), modelOpts(), p)),
     }));
@@ -1806,6 +1873,9 @@ $("store").addEventListener("close", () => storeChanged());
 // ---- engine dialog ----------------------------------------------------------------------------------------
 $("engineBtn").onclick = async () => {
     const dlg = $("engine"), fs = $("fsModel");
+    dlg.returnValue = "";
+    await refreshEngine();
+    $("idleSeconds").value = resident?.idleSeconds ?? idleSeconds;
     fs.querySelectorAll(".opt").forEach((o) => o.remove());
     const inventory = await api("models");
     const stored = Object.fromEntries(MODELS.map(({id})=>[id, inventory[id].have === inventory[id].size ? inventory[id].size : 0]));
@@ -1815,7 +1885,7 @@ $("engineBtn").onclick = async () => {
         const opt = document.createElement("label");
         opt.className = "opt";
         opt.innerHTML = `<input type="radio" name="model" value="${m.id}"><b>${m.name}</b><span class="stored"></span><span class="why"></span>`;
-        // (both spans are in the markup just set)
+        opt.querySelector("input").dataset.remaining = size - inventory[m.id].have;
         opt.querySelector(".why").textContent = stored[m.id] ? m.why : `${mb(size)} download. ${m.why}`;
         if (stored[m.id]) {
             const s = opt.querySelector(".stored");
@@ -1825,7 +1895,7 @@ $("engineBtn").onclick = async () => {
                 rm.type = "button";
                 rm.className = "remove";
                 rm.textContent = "Remove";
-                rm.onclick = async (e) => { e.preventDefault(); await deleteStoredModel(modelDir(m.id)); s.textContent = "removed"; };
+                rm.onclick = async (e) => { e.preventDefault(); await deleteStoredModel(modelDir(m.id)); s.textContent = "removed"; opt.querySelector("input").dataset.remaining = size; };
                 s.append(rm);
             }
         }
@@ -1834,9 +1904,9 @@ $("engineBtn").onclick = async () => {
     const set = (name, v) => { const r = dlg.querySelector(`input[name=${name}][value="${v}"]`); if (r)
         r.checked = true; };
     set("model", choice.model);
-    set("device", asr?.info.device === "cpu" || choice.device === "cpu" ? "cpu" : "cuda");
-    set("decoder", asr ? asr.info.decoderDevice.toLowerCase() : choice.decoder || "cuda");
-    set("encoder", asr ? (asr.info.encoderFile === "encoder-fp16.onnx" ? "fp16" : "fp32") : choice.encoder || "fp16");
+    set("device", choice.device);
+    set("decoder", choice.decoder || "cuda");
+    set("encoder", choice.encoder || "fp16");
     const sync = () => {
         const gpu = dlg.querySelector("input[name=device]:checked")?.value !== "cpu";
         $("fsDecoder").disabled = !gpu;
@@ -1851,25 +1921,19 @@ $("engineBtn").onclick = async () => {
     }
     dlg.showModal();
 };
-$("engine").addEventListener("close", () => {
+$("engine").querySelector("form").addEventListener("submit", (event) => {
     const dlg = $("engine");
-    if (dlg.returnValue !== "apply")
+    if (event.submitter?.value !== "apply")
         return;
     const v = (n) => dlg.querySelector(`input[name=${n}]:checked`)?.value;
-    const p = new URLSearchParams();
-    const model = v("model");
-    if (model && model !== "q4")
-        p.set("model", model);
-    if (v("device") === "cpu")
-        p.set("device", "cpu");
-    else {
-        if (v("decoder") === "cpu")
-            p.set("decoder", "cpu");
-        if (v("encoder") === "fp32")
-            p.set("encoder", "fp32");
-    }
-    sessionStorage.setItem("loadModel", "1"); // chosen here: load it straight away
-    location.search = p.toString();
+    Object.assign(choice, {model:v("model"), device:v("device"), decoder:v("decoder"), encoder:v("encoder")});
+    idleSeconds = $("idleSeconds").valueAsNumber;
+    asr = null;
+    modelBytes = Number(dlg.querySelector("input[name=model]:checked").dataset.remaining);
+    $("engineName").textContent = modelName(choice.model);
+    for (const k of ["model", "device", "decoder", "encoder"]) params.delete(k);
+    history.replaceState(null, "", location.pathname + (params.size ? "?" + params : "") + location.hash);
+    loadModel();
 });
 // ---- benchmark --------------------------------------------------------------------------------------------
 let benchText = "";

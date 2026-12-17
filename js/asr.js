@@ -36,7 +36,7 @@ export function splitAudio(audio) {
 }
 export class Transcriber {
     /** Transcribe audio of any length. Returns segments with start/end seconds. */
-    async transcribe(audio, { language = null, mode = "verbatim", onSegment, onToken, priority, timestamps = true, have = [] } = {}) {
+    async transcribe(audio, { language = null, mode = "verbatim", onSegment, onToken, priority, timestamps = true, have = [], session } = {}) {
         const segments = [], left = splitAudio(audio);
         // chunks split the same way as before (the same audio, decoded the same way) are done already
         for (const h of [...have].sort((a, b) => a.start - b.start)) {
@@ -58,7 +58,7 @@ export class Transcriber {
             const r = await this.transcribeChunk(chunk.audio, {
                 // the partial text has no timings yet: give it the span it likely covers at the pace heard so far, so
                 // it doesn't spread over the whole chunk and then shrink back as tokens arrive
-                language, mode, timestamps, onToken: (text) => onToken?.(segments, { start, end: Math.min(end, start + text.length / rate), text }),
+                language, mode, timestamps, session, onToken: (text) => onToken?.(segments, { start, end: Math.min(end, start + text.length / rate), text }),
             });
             const seg = { start, end, text: r.text, timing: r.timing, ...(r.language ? { language: r.language } : {}) };
             if (r.words)

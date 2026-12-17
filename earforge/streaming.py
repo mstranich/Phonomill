@@ -85,7 +85,7 @@ def options(msg):
         raise ValueError("Unsupported language.")
     if msg.get("mode", "verbatim") not in ("clean", "verbatim"):
         raise ValueError("Invalid mode.")
-    if msg.get("input", "live") not in ("live", "chunk"):
+    if msg.get("input", "live") not in ("live", "chunk", "chunks"):
         raise ValueError("Invalid input.")
     for k in ("gpu", "half", "decoderGpu", "timestamps", "partial"):
         if k in msg and not isinstance(msg[k], bool):
@@ -98,7 +98,8 @@ def options(msg):
     }
 
 
-async def receive(ws, queue, chunk):
+async def receive(ws, queue, kind):
+    chunk = kind in ("chunk", "chunks")
     while True:
         msg = await ws.receive()
         if msg["type"] == "websocket.disconnect":
@@ -118,7 +119,7 @@ async def receive(ws, queue, chunk):
         if chunk and len(samples) < 320:
             raise ValueError("Chunk too short.")
         await queue.put(samples)
-        if chunk:
+        if kind == "chunk":
             await queue.put(None)
             return "end"
 
@@ -129,7 +130,7 @@ async def process(ws, queue, opts, infer):
     continuing = False
     last_size = 0
     next_partial = 0
-    chunk = opts.get("input") == "chunk"
+    chunk = opts.get("input") in ("chunk", "chunks")
     loop = asyncio.get_running_loop()
 
     async def publish(offset, audio, final, forced=False):
@@ -185,7 +186,7 @@ async def process(ws, queue, opts, infer):
     while (audio := await queue.get()) is not None:
         if chunk:
             await publish(0, audio, True)
-            break
+            continue
         for start, block, forced in turns.feed(audio):
             await publish(start, block, True, forced)
         if (
@@ -200,28 +201,29 @@ async def process(ws, queue, opts, infer):
         await publish(*tail, True)
 
 
-async def session(ws, infer):
+async def session(ws, infer, reserve):
     await ws.accept()
     try:
         opts = options(await ws.receive_json())
-        await ws.send_json({"type": "ready", "model": opts["model"]})
-        queue = asyncio.Queue(maxsize=32)
-        reader = asyncio.create_task(receive(ws, queue, opts.get("input") == "chunk"))
-        worker = asyncio.create_task(process(ws, queue, opts, infer))
-        try:
-            await asyncio.wait([reader, worker], return_when=asyncio.FIRST_COMPLETED)
-            if worker.done():
-                worker.result()
-            if await reader == "cancelled":
-                worker.cancel()
-                await ws.send_json({"type": "cancelled"})
-            else:
-                await worker
-                await ws.send_json({"type": "done"})
-        finally:
-            for task in (reader, worker):
-                task.cancel()
-            await asyncio.gather(reader, worker, return_exceptions=True)
+        async with reserve(opts):
+            await ws.send_json({"type": "ready", "model": opts["model"]})
+            queue = asyncio.Queue(maxsize=32)
+            reader = asyncio.create_task(receive(ws, queue, opts.get("input")))
+            worker = asyncio.create_task(process(ws, queue, opts, infer))
+            try:
+                await asyncio.wait([reader, worker], return_when=asyncio.FIRST_COMPLETED)
+                if worker.done():
+                    worker.result()
+                if await reader == "cancelled":
+                    worker.cancel()
+                    await ws.send_json({"type": "cancelled"})
+                else:
+                    await worker
+                    await ws.send_json({"type": "done"})
+            finally:
+                for task in (reader, worker):
+                    task.cancel()
+                await asyncio.gather(reader, worker, return_exceptions=True)
         await ws.close()
     except WebSocketDisconnect:
         return

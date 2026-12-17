@@ -110,7 +110,7 @@ def test_clients(tmp_path):
             assert "00:00:33," in subtitles
             print(r.text)
             assert r.text.lower().count("blogs") == 2
-        assert app.config[:2] == ("q4", False)
+        assert app.runtime.profile[:2] == ("q4", False)
 
 
 def test_validation(monkeypatch):

@@ -189,7 +189,7 @@ async def transcribe(request, file, model, language, srt, infer):
     return {"text": "".join(lines)}
 
 
-async def handle(request, infer):
+async def handle(request, infer, reserve):
     try:
         if request.headers.get("content-type", "").partition(";")[0].lower() != "multipart/form-data":
             raise RequestError("Expected multipart/form-data.")
@@ -216,7 +216,8 @@ async def handle(request, infer):
             fmt = form.get("response_format", "json")
             if fmt not in ("json", "srt"):
                 raise RequestError("Choose json or srt.", 400, "response_format")
-            return await transcribe(request, file.file, MODELS[model], language, fmt == "srt", infer)
+            async with reserve({"model": MODELS[model]}):
+                return await transcribe(request, file.file, MODELS[model], language, fmt == "srt", infer)
         finally:
             await form.close()
     except MultiPartException as exc:

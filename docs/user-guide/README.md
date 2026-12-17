@@ -45,9 +45,20 @@ Keep this terminal open. The browser opens at [localhost:8001](http://localhost:
 
 If you change the port, replace `8001` in all examples. Open the same browser profile, hostname and port each time to access saved transcripts, names and preferences.
 
+## Control speech memory
+
+Open **Change** to choose the speech model and device. **CPU** uses system RAM. **GPU** uses NVIDIA CUDA and VRAM, with some work still in RAM. Select the encoder precision and decoder device when using CUDA. Click **Load** to apply changes. Selecting a different model or device replaces the previous speech process.
+
+- **Unload** is available in the header and in **Change**. It releases speech and voice memory as soon as active and queued jobs finish. Stop live dictation to release its reservation. The server, translation packages and installed files remain available.
+- **Automatic unload** defaults to 600 seconds after the last job. Set it to 0 to keep the worker resident. Refreshing the page shows the current state without loading an unloaded model. The next transcription starts it automatically.
+- The status line shows the actual worker and its RAM and VRAM. Some Windows drivers cannot report per-process VRAM. **Measurements** also shows total GPU use across applications.
+- **Remove** deletes installed files. Use **Unload** to free memory without having to download them again.
+
+The server remembers engine choices until it stops. Other clients can use another model or device. Incompatible jobs wait for the current session to finish.
+
 ## Use the WebUI
 
-1. Select **Change**, choose **Nano** and **CPU**, then **Load**. Wait for the ready message. Changing the engine reloads the page.
+1. Select **Change**, choose **Nano** and **CPU**, then **Load**. Wait for the ready message. Changing the engine keeps the current media and transcript open.
 2. Select **Media** and **Run ahead** to process the full file as quickly as possible. Choose **Play along** instead to listen as the transcript appears.
 3. Under **Options**, set **Language** to **Detect** or choose the spoken language. **Verbatim** aims to preserve repetitions and fillers. **Clean** may still retain some fillers. Enable **Tell speakers apart** before opening the file if you need speaker labels.
 4. Open the media picker and choose **Open a file…** or drop the file onto the page. Wait for **Done** before exporting the full transcript.

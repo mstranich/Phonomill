@@ -32,7 +32,7 @@
   .top h1 { margin: 0; font-size: 30px; line-height: 1.1; font-weight: 750; letter-spacing: -0.015em;
     font-variation-settings: "CASL" 0.6; }
   .top p { margin: 6px 0 0; color: var(--graphite); max-width: 56ch; }
-  .engine { margin-left: auto; text-align: right; display: flex; gap: 8px; align-items: center; }
+  .engine { margin-left: auto; text-align: right; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .engine .measure { background: none; border: 1px solid transparent; border-radius: 999px; padding: 7px 12px; cursor: pointer; color: var(--graphite); }
   .engine .measure:hover { border-color: var(--rule); }
   .engine .measure[aria-pressed="true"] { color: var(--ink); border-color: var(--rule); background: var(--card); }
@@ -361,6 +361,10 @@
   #benchInfo { font-size: 12px; color: var(--graphite); margin-top: 8px; overflow-wrap: anywhere; }
 
   /* engine dialog */
+  #engine .why { color: var(--graphite); font-size: 13px; }
+  #idleSeconds { width: 7em; border: 1px solid var(--rule); border-radius: 6px; padding: 5px 8px; font: inherit; background: var(--card); color: inherit; }
+  #engineStatus { font-variant-numeric: tabular-nums; margin-top: 12px; }
+  #engineUnload { margin-right: auto; }
   dialog { border: 1px solid var(--rule); border-radius: 14px; background: var(--card); color: var(--ink); padding: 0;
     width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
   @media (max-height: 960px) {
@@ -491,11 +495,12 @@
     <div class="engine">
       <button class="measure" id="measureBtn" type="button" aria-pressed="false">Measurements</button>
       <button class="store-btn" id="storeBtn" type="button" aria-haspopup="dialog">On this device <span id="storeTotal"></span></button>
+      <button id="unloadBtn" type="button" hidden>Unload</button>
       <button id="engineBtn" type="button" aria-haspopup="dialog"><b id="engineName">Nano</b><span>Change</span></button>
     </div>
   </header>
   <div class="loading" id="modelBarWrap"><div id="modelBar"></div></div>
-  <p id="modelStatus" role="status">Loading the model…</p>
+  <p id="modelStatus" role="status">Checking the engine…</p>
   <div class="dl" id="dl" hidden><span id="dlText" role="status"></span><div class="loading"><div id="dlBar"></div></div></div>
 
   <section class="deck" aria-label="Audio">
@@ -615,11 +620,11 @@
 <dialog id="engine" aria-labelledby="engineTitle">
   <form method="dialog">
     <h2 id="engineTitle">Model and engine</h2>
-    <p class="lede">Changing these settings reloads the page. Models stay on this PC.</p>
+    <p class="lede">Load applies these settings until the server stops. Unload frees memory and keeps the files on disk.</p>
     <fieldset id="fsModel"><legend>Model</legend></fieldset>
     <fieldset id="fsDevice"><legend>Runs on</legend>
-      <label class="opt"><input type="radio" name="device" value="cuda"><b>The GPU (CUDA)</b><span></span><span class="why">Use the NVIDIA GPU on the server.</span></label>
-      <label class="opt"><input type="radio" name="device" value="cpu"><b>The CPU (ONNX Runtime)</b><span></span><span class="why">Use the processor for all stages.</span></label>
+      <label class="opt"><input type="radio" name="device" value="cuda"><b>The GPU (CUDA)</b><span></span><span class="why">Use NVIDIA GPU memory (VRAM).</span></label>
+      <label class="opt"><input type="radio" name="device" value="cpu"><b>The CPU (ONNX Runtime)</b><span></span><span class="why">Use system RAM for all stages.</span></label>
     </fieldset>
     <fieldset id="fsDecoder"><legend>Decoder</legend>
       <label class="opt"><input type="radio" name="decoder" value="cuda"><b>CUDA</b><span></span><span class="why">Decode on the GPU with ONNX Runtime.</span></label>
@@ -629,8 +634,14 @@
       <label class="opt"><input type="radio" name="encoder" value="fp16"><b>Half (fp16)</b><span></span><span class="why">Use less GPU memory.</span></label>
       <label class="opt"><input type="radio" name="encoder" value="fp32"><b>Full (fp32)</b><span></span><span class="why">Use full precision for the encoder.</span></label>
     </fieldset>
+    <fieldset><legend>Automatic unload</legend>
+      <label>Idle time in seconds <input id="idleSeconds" type="number" min="0" max="86400" required value="600"></label>
+      <span class="why">0 keeps the model loaded.</span>
+    </fieldset>
+    <p class="lede" id="engineStatus"></p>
     <div class="dialog-actions">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn" type="button" id="engineUnload">Unload</button>
       <button class="btn primary" value="apply" id="engineApply">Load</button>
     </div>
   </form>
