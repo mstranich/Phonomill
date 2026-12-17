@@ -15,24 +15,28 @@ rectangle "**003**   Architecture spike\nCPU comparison" as C #CFF5E6
 rectangle "**004**   Python backend\nAlignment and translation without Node" as M #CFF5E6
 rectangle "**Research**   Cut boundaries\nOverlap and word reconciliation" as R #FFF0CB
 rectangle "**005**   Models and memory\nWebUI · CPU and GPU · load and unload" as D #CFF5E6
-rectangle "**006**   WebUI\nFiles · dictation · saved settings" as E
-rectangle "**007**   Speaker diarization\nThreshold · corrections · SRT" as F
-rectangle "**008**   Desktop app\nDirect disk access" as G
-rectangle "**009**   Batch processing\nRecoverable queue" as H
-rectangle "**010**   Watched folders\nAutomatic policies" as I
-rectangle "**011**   Background service\nOptional startup at sign-in" as J
-rectangle "**012**   System tray\nStatus and controls" as K
+rectangle "**006**   Frontend architecture and UX\nImpeccable · shared Angular design" as UX
+rectangle "**007**   Angular WebUI\nSignals · CDK · browser and desktop builds" as UI
+rectangle "**008**   Settings and models\nTOML · install and remove" as E
+rectangle "**009**   Speaker diarization\nThreshold · corrections · SRT" as F
+rectangle "**010**   Desktop app\nEvaluate pywebview · direct disk access" as G
+rectangle "**011**   Batch processing\nRecoverable queue" as H
+rectangle "**012**   Watched folders\nAutomatic policies" as I
+rectangle "**013**   Background service\nOptional startup at sign-in" as J
+rectangle "**014**   System tray\nStatus and controls" as K
 A -right-> B
 B -right-> C
 C --> M
 C ..> R
 M --> D
-D --> E
+D --> UX
+UX -left-> UI
+UI -left-> E
 E --> F
 F --> G
 E --> H
 H --> I
-D --> J
+E --> J
 G --> K
 J --> K
 @enduml

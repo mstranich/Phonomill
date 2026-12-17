@@ -4,11 +4,13 @@
 
 Numbers indicate delivery order. Arrows show direct dependencies. Green marks completed cards. The dotted arrow leads to a parallel research track that does not block delivery.
 
-![Dependencies across twelve specs](roadmap.svg)
+![Dependencies across fourteen specs](roadmap.svg)
 
 [PlantUML source](roadmap.puml) · [LeanSpec board](../../specs/README.md)
 
-Start the HTTP server manually from 001. After 003, [004](../../specs/004-python-backend/README.md) migrates the backend to Python. [005](../../specs/005-modelos-memoria/README.md) adds runtime controls to the WebUI. [006](../../specs/006-webui/README.md) covers persistent settings. The service and tray arrive in 011 and 012. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
+Start the HTTP server manually from 001. After 003, [004](../../specs/004-python-backend/README.md) migrates the backend to Python. [005](../../specs/005-modelos-memoria/README.md) adds runtime controls to the WebUI. [006](../../specs/006-frontend-design/README.md) defines the UX with Impeccable and the Angular architecture. [007](../../specs/007-angular-webui/README.md) migrates the WebUI using Signals and CDK. [008](../../specs/008-model-settings/README.md) adds persistent TOML settings and model management.
+
+Browser and desktop builds share Angular components and services. [010](../../specs/010-desktop/README.md) evaluates pywebview first for native file access. The service and tray arrive in 013 and 014. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
 
 ## Python backend · 004 and 005
 

@@ -3,10 +3,10 @@ status: planned
 created: 2026-12-16
 priority: medium
 depends_on:
-- '008'
-- '011'
+- '010'
+- '013'
 created_at: 2026-12-16T15:40:55.381848400Z
-updated_at: 2026-12-16T21:21:04.797308Z
+updated_at: 2026-12-17T19:15:40.388077Z
 ---
 
 # Control Earforge from the system tray

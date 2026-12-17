@@ -14,7 +14,7 @@ transitions:
 
 # Manage models and inference memory
 
-Start the HTTP server manually and configure the running engine from the existing WebUI. Keep runtime settings in server memory. [006](../006-webui/README.md) defines how and where settings persist across restarts.
+Start the HTTP server manually and configure the running engine from the existing WebUI. Keep runtime settings in server memory. [008](../008-model-settings/README.md) defines how and where settings persist across restarts.
 
 ## Acceptance criteria
 
