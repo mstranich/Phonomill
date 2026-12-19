@@ -8,9 +8,9 @@ Numbers indicate delivery order. Arrows show direct dependencies. Green marks co
 
 [PlantUML source](roadmap.puml) · [LeanSpec board](../../specs/README.md)
 
-Start the HTTP server manually from 001. After 003, [004](../../specs/004-python-backend/README.md) migrates the backend to Python. [005](../../specs/005-modelos-memoria/README.md) adds runtime controls to the WebUI. [006](../../specs/006-frontend-design/README.md) defines the UX with Impeccable and the Angular architecture. [007](../../specs/007-angular-webui/README.md) migrates the WebUI using Signals and CDK. [008](../../specs/008-model-settings/README.md) adds persistent TOML settings and model management.
+Start the HTTP server manually from 001. After 003, [004](../../specs/004-python-backend/README.md) migrates the backend to Python. [005](../../specs/005-modelos-memoria/README.md) adds runtime controls to the WebUI. [006](../../specs/006-frontend-design/README.md) defines the UX with Impeccable and the Angular architecture. [007](../../specs/007-angular-webui/README.md) migrates the WebUI using Signals, RxJS and CDK. [008](../../specs/008-desktop/README.md) evaluates pywebview first for native file access in the desktop app.
 
-Browser and desktop builds share Angular components and services. [012](../../specs/012-desktop/README.md) evaluates pywebview first for native file access. The service and tray arrive in 015 and 016. [009](../../specs/009-file-access/README.md) and [010](../../specs/010-projects/README.md) add authorized folders and JSON projects before batch processing. Online sources and subtitle editing follow in 017 and 018. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
+Browser and desktop builds share Angular components and services. [009](../../specs/009-model-settings/README.md) adds persistent TOML settings and model management. The service and tray arrive in 015 and 016. [010](../../specs/010-file-access/README.md) and [011](../../specs/011-projects/README.md) add authorized folders and JSON projects before batch processing. Speaker diarization, online sources and subtitle editing follow in 012, 017 and 018. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
 
 ## Angular client design · 006
 

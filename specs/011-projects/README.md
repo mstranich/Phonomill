@@ -3,7 +3,7 @@ status: planned
 created: 2026-12-19
 priority: high
 depends_on:
-- '009'
+- '010'
 created_at: 2026-12-19T12:00:00.000000Z
 updated_at: 2026-12-19T12:00:00.000000Z
 ---

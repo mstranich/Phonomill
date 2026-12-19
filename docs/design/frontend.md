@@ -38,15 +38,15 @@ A fixed side bar shows an icon and a name for each area. Switching areas never i
 
 | Area | Purpose | Card |
 |---|---|---|
-| Home | Open, record, recover and continue | 007, 010 |
+| Home | Open, record, recover and continue | 007, 011 |
 | Editor | Review and correct the current recording or project. Disabled until there is one. A red dot pulses over its icon while recording. | 007, 018 |
 | Online | Podcasts, RSS, YouTube and Spotify links | 017 |
 | Batch | Queue that can be reordered, progress, retry and **Open in Editor** | 013 |
 | Watch folders | Rules per folder. Jobs enter the Batch queue. | 014 |
 | API | Whisper-compatible access for external clients, address, port and startup | 015 |
-| Settings | Model, memory, downloads, storage, Benchmark and credits | 008 |
+| Settings | Model, memory, downloads, storage, Benchmark and credits | 009 |
 
-Ship each area when it works. Do not link to unfinished areas.
+In 007, ship the reordered areas in the shell with simple "coming soon" alerts or placeholders (fake doors) for areas that are not yet implemented, while keeping all existing functionality working.
 
 ### Editor
 
@@ -117,7 +117,7 @@ Start with wrappers around existing renderers. Give each host an isolated DOM su
 | SpeechSession | WebSocket /v1/audio/transcriptions | Wait for ready. Use live for dictation and chunks for scheduled file blocks. Keep one socket per job. Add block offsets once. Replace tentative text by turn ID. Send end to flush, cancel to abort. Keep committed work on failure. |
 | LanguageClient | POST /api/voice and /api/translate | Keep speaker assignments when translation fails. Reject late results from a previous document. |
 
-Use the existing same-origin transport and X-Earforge header for internal mutations. The multipart HTTP endpoint remains available for external clients. Browser playback uses local media and sends PCM. The server owns inference and model memory. Persistent engine preferences belong to 008. The WebUI transcribes through `/v1/audio/transcriptions`, so the API switch in 015 must only reject external clients.
+Use the existing same-origin transport and X-Earforge header for internal mutations. The multipart HTTP endpoint remains available for external clients. Browser playback uses local media and sends PCM. The server owns inference and model memory. Persistent engine preferences belong to 009. The WebUI transcribes through `/v1/audio/transcriptions`, so the API switch in 015 must only reject external clients.
 
 ## Build targets
 
@@ -125,8 +125,8 @@ Build one application with two named Angular CLI configurations. Replace only th
 
 | Contract | Browser | Desktop |
 |---|---|---|
-| OpenMedia | User-selected File or drop in 007. 009 adds the explorer of authorized folders, which supplies a server-side reference. Revoke Blob URLs on release. | Owned picker returns an opaque reference to authorized media. Resolve locally for playback, seeking and inference in 012. |
+| OpenMedia | User-selected File or drop in 007. 010 adds the explorer of authorized folders, which supplies a server-side reference. Revoke Blob URLs on release. | Owned picker returns an opaque reference to authorized media. Resolve locally for playback, seeking and inference in 008. |
 | Capture | Request microphone or tab access in the user gesture. | Probe host capabilities and request supported inputs. Explain unavailable capture and offer another source. |
-| Save | Browser download. From 010, save next to media opened through the explorer. | Owned save dialog and explicit overwrite consent. Cancellation leaves the document unchanged. |
+| Save | Browser download. From 011, save next to media opened through the explorer. | Owned save dialog and explicit overwrite consent. Cancellation leaves the document unchanged. |
 
-Use a test provider in 007. Evaluate pywebview on Windows and Linux in 012 before choosing the host. Expose narrowly scoped operations only to the packaged app. Reject arbitrary paths, expired references and foreign origins. If the bridge is unavailable, preserve the current document and offer browser-compatible operations. Closing a window must leave the independent service running.
+Use a test provider in 007. Evaluate pywebview on Windows and Linux in 008 before choosing the host. Expose narrowly scoped operations only to the packaged app. Reject arbitrary paths, expired references and foreign origins. If the bridge is unavailable, preserve the current document and offer browser-compatible operations. Closing a window must leave the independent service running.

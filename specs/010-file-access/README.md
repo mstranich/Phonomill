@@ -16,7 +16,7 @@ Browsers do not reveal the path of a selected file. Give the browser build serve
 
 - [ ] Let the user authorize and revoke folders. List only supported media, projects and subfolders inside them. Start with no authorized folders.
 - [ ] Resolve links and relative paths before checking access. Reject paths outside the authorized folders, foreign origins and external API clients. Test traversal, symbolic links, junctions and network paths.
-- [ ] Use opaque references shared with the [desktop picker](../012-desktop/README.md). Stream media with range requests for playback and seeking, without copying it.
+- [ ] Use opaque references shared with the [desktop picker](../008-desktop/README.md). Stream media with range requests for playback and seeking, without copying it.
 - [ ] Report missing, moved and read-only files. Keep drop and the browser file picker available for files outside authorized folders.
 
 [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)

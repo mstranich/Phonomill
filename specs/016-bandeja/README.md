@@ -3,7 +3,7 @@ status: planned
 created: 2026-12-16
 priority: medium
 depends_on:
-- '012'
+- '008'
 - '015'
 created_at: 2026-12-16T15:40:55.381848400Z
 updated_at: 2026-12-17T19:15:40.388077Z
