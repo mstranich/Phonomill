@@ -1,0 +1,55 @@
+@startuml
+skinparam backgroundColor #FAFBFE
+skinparam defaultFontName Segoe UI
+skinparam defaultFontColor #17304E
+skinparam shadowing false
+skinparam ArrowColor #56718C
+skinparam activity {
+  BackgroundColor #EAF0FE
+  BorderColor #91A6C4
+  DiamondBackgroundColor #FFF0CB
+  DiamondBorderColor #91A6C4
+  StartColor #3157A4
+  EndColor #3157A4
+}
+start
+:**Home**
+Open file · Record live
+Recover recording · Recent projects;
+switch (What next?)
+case (Open file)
+  :Show media and allow playback;
+  if (Model installed?) then (no)
+    :Ask once, then download;
+  endif
+  :Transcribe at full speed;
+case (Record live)
+  :Request capture permission;
+  :Pause Batch and record;
+  if (Model installed?) then (no)
+    :Keep recording
+Download with consent
+Transcribe afterwards;
+  else (yes)
+    :Transcribe as audio arrives;
+  endif
+  :Stop and finalize;
+  if (Save?) then (discard)
+    :Delete the copy
+Return to Home;
+    stop
+  else (save)
+    :Store audio and project;
+  endif
+case (Recover)
+  :Review the unsaved recording;
+case (Recent project)
+  :Open or resume from saved blocks;
+endswitch
+:**Editor**
+Script · Timeline · Tracks;
+:Correct text and speakers
+The project saves itself;
+:Export SRT or continue later from Home;
+stop
+@enduml

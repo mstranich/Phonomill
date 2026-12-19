@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Earforge design prototype</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app"></div>
+<form id="review" aria-label="Design review">
+  <label>View <select id="view"></select></label>
+  <label>Theme <select id="theme"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+</form>
+<script>
+"use strict";
+// Static design views for card 006. Names, figures and waveforms are synthetic. Navigation, tabs, the video
+// controls, the theme and the view picker work. Other controls only show their appearance.
+
+const ICONS = {
+  Home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+  Editor: "M4 5h16M4 10h10M4 15h16M4 20h8",
+  Online: "M12 3a9 9 0 1 0 .01 0M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18",
+  Batch: "M4 4h16v5H4zM4 13h16v7H4zM8 16.500h8",
+  "Watch folders": "M3 6h6l2 2h10v11H3zM12 11v5M9.500 13.500h5",
+  API: "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16",
+  Settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6",
+  file: "M6 3h8l4 4v14H6zM14 3v4h4M10 11v6l5-3z",
+  mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6",
+  grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",
+  play: "M7 4l12 8-12 8z", pause: "M8 5v14M16 5v14", full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+};
+const icon = (name, size = "") => `<svg class="ico ${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const btn = (label, cls = "", attrs = "") => `<button type="button" class="btn ${cls}" ${attrs}>${label}</button>`;
+const chip = (s) => `<span class="chip s${s}">Speaker ${s + 1}</span>`;
+const select = (label, ...options) => `<select aria-label="${label}">${options.map((o) => `<option>${o}</option>`).join("")}</select>`;
+
+// speaker, start, end, text
+const CUES = [
+  [0, 62, 67, "So the recordings are never uploaded anywhere?"],
+  [1, 68, 73, "Right. The server runs on the same machine,"],
+  [1, 73, 78, "and the files stay where they already are."],
+  [0, 79, 84, "And if you need the graphics card?"],
+  [1, 85, 88, "Then I dictate on the processor."],
+  [1, 88, 94, "It is slower, but the text keeps appearing while I talk,"],
+  [1, 94, 98, "and the card stays free."],
+  [0, 99, 103, "How do you check the result?"],
+  [1, 104, 109, "I listen back and follow the words."],
+  [1, 109, 116, "When a name sounds wrong I click it, hear that second again and correct it."],
+];
+const ACTIVE = 5, NOW = 91.9, LENGTH = 460;
+
+function wave(seed, from, to, n, color, total = to) {
+  let d = "";
+  for (let i = 0; i < n; i++) {
+    const t = from + ((total - from) * i) / n;
+    if (t > to) break;
+    const noise = Math.abs(Math.sin((i + seed) * 12.9898) * 43758.5453) % 1;
+    const speech = Math.max(0, Math.sin((i + seed * 7) / 3.1) + Math.sin((i + seed) / 7.7) + 0.5) / 2.5;
+    const h = Math.max(1, speech * (0.35 + 0.65 * noise) * 27);
+    d += `M${((i + 0.5) / n) * 1000} ${(30 - h).toFixed(1)}v${(2 * h).toFixed(1)}`;
+  }
+  return `<path d="${d}" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+}
+const strip = (inner) => `<svg viewBox="0 0 1000 60" preserveAspectRatio="none" fill="none" aria-hidden="true">${inner}</svg>`;
+
+function tape({ done = LENGTH, at = NOW, audible = LENGTH } = {}) {
+  const cuts = [0, 34, 79, 112, 168, 190, 246, 291, 330, 372, 401, 460], n = 320;
+  let paths = "";
+  for (let j = 0; j < cuts.length - 1; j++) {
+    for (const [a, b, color] of [[cuts[j], Math.min(cuts[j + 1], done), `var(--spk${j % 2})`], [Math.max(cuts[j], done), Math.min(cuts[j + 1], audible), "var(--graphite)"]]) {
+      if (b <= a) continue;
+      const count = Math.round(((b - a) / LENGTH) * n);
+      paths += `<g transform="translate(${(a / LENGTH) * 1000} 0) scale(${(b - a) / LENGTH} 1)">${wave(j * 31 + 5, a, b, count, color)}</g>`;
+    }
+  }
+  const ticks = Array.from({ length: 8 }, (_, m) => `<small style="left:${((m * 60) / LENGTH) * 100}%">${m}:00</small>`).join("");
+  return `<section class="card tape" aria-label="Tape">${strip(paths)}<div class="scale">${ticks}</div><i class="head-line" style="left:${(at / LENGTH) * 100}%"></i></section>`;
+}
+
+const playback = (at = NOW, playing = true) => `<div class="row">${btn(`${icon(playing ? "pause" : "play", "s")}${playing ? "Pause" : "Play"}`)}
+  <span><b>${clock(at)}</b> <span class="quiet">/ ${clock(LENGTH)}</span></span>
+  <label class="row quiet">Speed ${select("Playback speed", "1×", "1.5×", "2×")}</label>
+  <label class="check quiet"><input type="checkbox"> Skip pauses</label>${chip(0)}${chip(1)}</div>`;
+
+const words = (text, now = -1) => text.split(" ").map((w, i) => `<span class="w ${i === now ? "now" : ""}">${w}</span>`).join(" ");
+const turns = () => CUES.reduce((all, [s, a, , text], i) => {
+  const html = words(text, i === ACTIVE ? 7 : -1), last = all.at(-1);
+  if (last?.s === s) last.html += ` ${html}`; else all.push({ s, a, html });
+  return all;
+}, []);
+
+const VIEWS = {
+  Script: (tentative) => `<div class="script">${(tentative ? turns().map((t) => ({ ...t, html: t.html.replace(" now", "") })).slice(0, 5) : turns())
+    .map((t) => `<div>${chip(t.s)} <small>${clock(t.a)}</small><p>${t.html}</p></div>`).join("")}${tentative ? `<div>${chip(1)} <small>1:44</small><p>I listen back and follow the words. <span class="tent">When a name sounds wrong I click</span></p></div>` : ""}</div>`,
+  Timeline: (_, row = 0) => timeScale(84, 104, (x) => `<div class="words" style="margin-left:120px">${CUES.filter(([, a, b]) => a >= 84 && b <= 104).map(([s, a, b, text]) => {
+    const list = text.split(" "), total = list.join(" ").length + 1;
+    let at = a;
+    return list.map((w) => {
+      const start = at; at += ((w.length + 1) / total) * (b - a);
+      const top = 14 + (row++ % 5) * 25;
+      return `<i class="s${s}" style="--c:var(--spk${s});left:${x(start)}%;width:${x(at) - x(start) - 0.15}%"></i><span class="w ${start <= NOW && NOW < at ? "now" : ""}" style="left:${x(start)}%;top:${top}px">${w}</span>`;
+    }).join("");
+  }).join("")}</div>`),
+  Tracks: () => timeScale(60, 118, (x) => [0, 1].map((lane) => `<div class="lane">${chip(lane)}<div>${CUES.map(([s, a, b, text], i) => s !== lane ? "" :
+    `<button type="button" class="clip s${s} ${i === ACTIVE ? "on" : ""}" style="left:${x(a)}%;width:${x(b) - x(a) - 0.2}%" aria-label="Speaker ${s + 1}, ${clock(a)} to ${clock(b)}: ${text}">${strip(wave(i * 17 + 3, a, b, Math.round((b - a) * 9), "var(--c)"))}<span>${text}</span></button>`).join("")}</div></div>`).join("")),
+};
+function timeScale(from, to, body) {
+  const x = (t) => ((t - from) / (to - from)) * 100;
+  const gap = to - from > 30 ? 10 : 5, first = Math.ceil(from / gap);
+  const ticks = Array.from({ length: Math.ceil(to / gap) - first }, (_, i) => (first + i) * gap).map((t) => `<small style="left:${x(t)}%">${clock(t)}</small>`).join("");
+  return `<div class="lanes"><div class="scale">${ticks}</div>${body(x)}<i class="head-line" style="left:calc(120px + (100% - 120px) * ${x(NOW) / 100})"></i></div>`;
+}
+const tabs = (on, content) => `<section class="card views" aria-label="Transcript"><div class="row head"><div class="seg" role="tablist" aria-label="Transcript view">${Object.keys(VIEWS)
+  .map((v) => `<button type="button" role="tab" aria-selected="${v === on}" tabindex="${v === on ? 0 : -1}" data-tab="${v}">${v}</button>`).join("")}</div><span class="fill"></span>${btn("Translate", "menu")}${btn("Export", "menu")}${btn(icon("full", "s"), "", 'aria-label="Full screen"')}</div><div class="vbody" role="tabpanel" tabindex="0" aria-label="${on}">${content ?? VIEWS[on]()}</div></section>`;
+
+const title = (name, length, options = "English, speakers") => `<div class="row title"><h1>${name}</h1><small>${length}</small><span class="fill"></span>${btn(`Options <span class="quiet">${options}</span>`, "menu")}</div>`;
+const people = `<svg viewBox="0 0 640 360" aria-hidden="true"><path fill="#39434f" d="M0 0h640v250H0z"/><g fill="#151a20"><circle cx="205" cy="135" r="40"/><path d="M130 290q0-100 75-100t75 100z"/><circle cx="435" cy="130" r="40"/><path d="M360 290q0-105 75-105t75 105z"/></g></svg>`;
+const video = (caption = true) => `<div class="video" role="img" aria-label="Video preview">${people}${caption ? "<p><span>It is slower, but the text keeps appearing while I talk,</span></p>" : ""}<div>${btn("Float", "", "data-float")}${btn("Hide", "", "data-hide")}</div></div>`;
+const activeCue = `<section class="card active" aria-label="Active subtitle"><div class="row">${chip(1)}<span class="quiet">1:28.0 – 1:34.0</span><span class="fill"></span>${btn("Show video", "", "data-show hidden")}${btn("Previous")}${btn("Next")}</div><p>${words(CUES[ACTIVE][3], 7)}</p><small>Press Enter to edit. Open the context menu to copy or change the speaker.</small></section>`;
+const message = (cls, head, text, buttons, extra = "") => `<section class="card active ${cls}" ${cls ? 'role="alert"' : ""}><h2>${head}</h2>${extra}<span>${text}</span><div class="row">${buttons}</div></section>`;
+const bar = (p) => `<div class="bar" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100" aria-label="Progress"><i style="width:${p}%"></i></div>`;
+const level = `<span class="level" role="meter" aria-label="Input level" aria-valuenow="66" aria-valuemin="0" aria-valuemax="100">${Array.from({ length: 16 }, (_, i) => `<i class="${i < 11 ? "on" : ""}"></i>`).join("")}</span>`;
+
+const actions = `<div class="actions"><button type="button" class="action" data-go="file-idle">${icon("file", "l")}<span><b>Open file</b><span class="quiet">Audio or video. You can also drop it here.</span></span></button>
+  <button type="button" class="action live" data-go="live-busy">${icon("mic", "l")}<span><b>Record live</b><span class="quiet">Microphone, an app, a tab or the screen.</span></span></button></div>`;
+const firstHome = `<div class="page first"><div><h1>What do you want to transcribe?</h1><p class="quiet">Your audio and text stay on this computer.</p></div>${actions}
+  <section class="card pad row"><div class="fill"><h2>Nano speech model <span class="quiet">on the CPU</span></h2><small>Download 522 MB once from Hugging Face. Earforge asks when you start, or you can get it ready now.</small></div>${btn("Change", "", 'data-go="model-idle"')}${btn("Download now", "", 'data-go="model-busy"')}</section></div>`;
+const row = (cells, on) => `<tr class="${on ? "on" : ""}">${cells.map((c, i) => `<td class="${i ? "" : "name"}">${c}</td>`).join("")}</tr>`;
+const table = (heads, rows) => `<table class="grid"><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+const returnHome = `<div class="page"><h1 hidden>Home</h1>${actions}
+  <section class="card pad row"><div class="fill"><h2>Unsaved recording</h2><small>1:52, interrupted yesterday at 18:20</small></div>${btn("Review")}${btn("Save")}${btn("Discard")}</section>
+  <section class="card"><div class="row pad"><h2 class="fill">Recent projects</h2>${btn("Open project")}</div>${table(["Project", "Length", "Opened", "Status", ""], [
+    row(["interview.mp4", "7.7 min", "Today, 10:42", "Reviewed", btn("Open", "", 'data-go="editor-video"')]),
+    row(["lecture-01.mp4", "52 min", "Today, 09:15", '<b class="busy">Stopped at 33 min</b>', btn("Resume")]),
+    row(["meeting.wav", "31 min", "Yesterday", "Speakers to review", btn("Open")]),
+    row(["Recording 14 Dec", "4.2 min", "14 Dec", "Reviewed", btn("Open")]),
+  ])}</section></div>`;
+
+const field = (label, hint, control) => `<div class="field"><div><b>${label}</b><small>${hint}</small></div>${control}</div>`;
+const toggle = (label, on) => `<input type="checkbox" role="switch" class="switch" aria-label="${label}" ${on ? "checked" : ""}>`;
+
+const PAGES = {
+  Online: `<div class="page"><h1>Online</h1><form class="row"><input class="fill" type="search" aria-label="Link or podcast name" placeholder="Paste a link or search podcasts" value="local history">${btn("Search", "primary")}</form>
+    <small>Nothing is requested until you search or add a link. Podcast search uses the Apple directory. Downloads stay on this computer.</small>
+    <section class="card"><div class="pad"><h2>Podcasts</h2></div>${table(["Podcast", "Publisher", "Latest episode", ""], [
+      row(["Streets and Stories", "Sample Radio", "12 Dec, 38 min", btn("Episodes")]), row(["The Archive Hour", "Example Studio", "9 Dec, 54 min", btn("Episodes")]), row(["Town by Town", "Sample Radio", "2 Dec, 27 min", btn("Episodes")])])}</section>
+    <section class="card"><div class="pad"><h2>Links from other services</h2></div>${field("YouTube", "Needs yt-dlp, installed separately. Use it for content you own or may download.", btn("Set up"))}${field("Spotify", "Finds the same episode in its public feed. If there is none, record the tab from Home.", '<b class="good">Ready</b>')}</section></div>`,
+  Batch: `<div class="page"><div class="row"><h1 class="fill">Batch</h1>${btn("Add folder")}${btn("Add files", "primary")}</div><div class="row"><span class="fill">1 running, 3 waiting</span>${btn('Output <span class="quiet">SRT, next to each file</span>', "menu")}${btn("Pause queue")}</div>
+    <section class="card"><div class="pad"><h2>Queue</h2></div>${table(["File", "Length", "Output", "Status", ""], [
+      row(['<span class="grip"></span>lecture-01.mp4', "52 min", "SRT, project", `<b class="busy">Transcribing</b>${bar(64)}<small>33 of 52 min</small>`, btn("Pause")], true),
+      ...[["lecture-02.mp4", "48 min"], ["lecture-03.mp4", "55 min"], ["lecture-04.mp4", "41 min"]].map(([name, length]) => row([`<button type="button" class="grip" data-grip aria-label="Move ${name}" title="Drag, or use the up and down arrows">${icon("grip", "s")}</button>${name}`, length, "SRT, project", "Waiting", btn("Remove")]))])}</section><span class="sr" role="status" id="moved"></span>
+    <section class="card"><div class="pad"><h2>Finished</h2></div>${table(["File", "Length", "Output", "Status", ""], [
+      row(["meeting.wav", "31 min", "SRT, project", '<b class="err">Failed</b><br><small>The file has no readable audio.</small>', btn("Try again")]),
+      row(["notes.mp4", "12 min", "SRT, project", "<b>Skipped</b><br><small>notes.srt already exists.</small>", btn("Replace")]),
+      row(["interview.mp4", "7.7 min", "SRT, project", '<b class="good">Done</b>', btn("Open in Editor", "", 'data-go="editor-video"')])])}</section><small>Live recording has priority. The queue pauses between chunks and continues afterwards.</small></div>`,
+  "Watch folders": `<div class="page"><div class="row"><h1 class="fill">Watch folders</h1>${btn("Add folder", "primary")}</div><small>New files enter the Batch queue when they finish copying or syncing.</small>
+    <section class="card">${field("D:\\Media\\Lectures", "MP4 and MKV, including subfolders. Nano on the CPU. SRT next to each file. Only new files.", `<span class="row">${btn("Edit")}${toggle("Watch D:\\Media\\Lectures", true)}</span>`)}${field("D:\\Media\\Interviews", "All audio and video. Speakers on. Project only. 1 file still syncing.", `<span class="row">${btn("Edit")}${toggle("Watch D:\\Media\\Interviews", true)}</span>`)}${field("E:\\Recorder", '<span class="err">The drive is not connected. Watching continues when it returns.</span>', `<span class="row">${btn("Edit")}${toggle("Watch E:\\Recorder", true)}</span>`)}</section></div>`,
+  API: `<div class="page"><h1>API</h1><section class="card"><div class="pad"><h2>Whisper-compatible access</h2></div>${field("Accept external clients", "Other programs on this computer can transcribe through Earforge. This window works either way.", toggle("Accept external clients", true))}${field("Address", "Available only on this computer.", `<span class="row"><code>http://127.0.0.1:8001/v1</code>${btn("Copy")}</span>`)}${field("Port", "Takes effect after a restart. Other programs must use the new address.", '<input type="number" aria-label="Port" value="8001" min="1024" max="65535">')}</section>
+    <section class="card"><div class="pad"><h2>Try it</h2></div><div class="pad" style="padding-top:0"><pre>curl.exe http://127.0.0.1:8001/v1/audio/transcriptions -F "file=@bench.wav" -F model=nano -F response_format=srt</pre></div></section>
+    <section class="card"><div class="pad"><h2>Background service</h2></div>${field('<span class="good">Running</span>', "Keeps working when you close the window.", `<span class="row">${btn("Restart")}${btn("Stop")}</span>`)}${field("Start when I sign in", "Runs as the current user, without a console.", toggle("Start when I sign in", false))}</section></div>`,
+  Settings: `<div class="page"><h1>Settings</h1><section class="card"><div class="pad"><h2>Speech model</h2></div>${field("Nano", '522 MB on disk. <span class="good">Loaded on the CPU</span>', `<span class="row">${btn("Unload")}${btn("Remove")}</span>`)}${field("Cohere Transcribe 2B", "2.5 GB. Not installed", btn("Install"))}${field("Speaker voices", "27 MB on disk", btn("Remove"))}</section>
+    <section class="card"><div class="pad"><h2>Processing</h2></div>${field("Run on", "NVIDIA GPU detected. The CPU leaves it free for other programs.", select("Run on", "CPU", "GPU"))}${field("Threads", "Reloads the model when you apply it.", '<input type="number" aria-label="Threads" value="8" min="1">')}${field("Unload when idle", "Frees memory and keeps the files.", select("Unload when idle", "After 10 minutes", "Immediately", "Never"))}</section>
+    <section class="card"><div class="pad"><h2>Files</h2></div>${field("Recordings", "D:\\Media\\Recordings", btn("Change"))}${field("Authorized folders", "2 folders. The browser can open and save only inside them.", btn("Manage"))}${field("Downloads", "Ask before downloading a model or language.", toggle("Ask before downloading", true))}</section>
+    <section class="card"><div class="pad"><h2>Benchmark</h2></div>${field("Measure this computer", "Transcribes a 25 s clip three times and compares CPU and GPU.", btn("Run benchmark"))}</section>
+    <section class="card"><div class="pad"><h2>About</h2></div>${field("Licenses and credits", "Cohere Transcribe 2, WeSpeaker, Firefox Translations, Bergamot and Earshot.", btn("View"))}</section></div>`,
+};
+
+const STATUS = {
+  none: '<span><i class="dot"></i>No speech model installed</span>',
+  get: '<span><i class="dot" style="--c:var(--tape)"></i>Downloading Nano, 41%</span>',
+  rest: '<button type="button" data-go="model-idle"><i class="dot"></i><b>Nano</b> on the CPU, loads on next use</button><span class="wide">RAM 0 MB</span><span class="wide">VRAM 0 MB</span>',
+  fail: '<span class="err"><i class="dot" style="--c:var(--signal)"></i>Connection to the server lost</span>',
+  ready: (speed, right = "", tip = "") => `<button type="button" data-go="model-idle"><i class="dot" style="--c:var(--ok)"></i><b>Nano</b> on the CPU</button><button type="button">RAM 690 MB<span class="tip"><b>Memory</b><span>Speech worker <i>690 MB</i></span><span>GPU, all programs <i>1.2 GB</i></span></span></button><span class="wide">VRAM 0 MB</span>${speed ? `<button type="button" class="wide ${tip}"><b>${speed}</b><span class="tip"><b>7.7 min in 38 s</b><span>Sound features <i>1.1 s</i></span><span>Encoder <i>21.4 s</i></span><span>Decoder <i>13.9 s</i></span><span>Word timings <i>1.6 s</i></span></span></button>` : ""}<span class="wide">CPU 64%</span><span class="fill"></span><span class="quiet wide">${right}</span>`,
+};
+
+const option = (group, name, hint, side, on) => `<label class="opt"><input type="radio" name="${group}" ${on ? "checked" : ""}><span><b>${name}</b><small>${hint}</small></span><small>${side}</small></label>`;
+const dialog = (state) => `<dialog aria-labelledby="dt"><div class="dbody"><h1 id="dt" style="font-size:20px">Speech model</h1>
+  ${state === "error" ? '<div class="card pad alert" role="alert"><b class="err">The GPU ran out of memory</b><br><small>Your choices are still here. Free some VRAM and try again, or use the CPU.</small></div>' : ""}
+  ${state === "busy" ? `<div class="card pad" style="display:grid;gap:8px"><b>Downloading Cohere Transcribe 2B</b>${bar(41)}<small>1.0 of 2.5 GB. You can close this window and keep working. Nano stays loaded until this finishes.</small></div>` : ""}
+  <fieldset ${state === "busy" ? "disabled" : ""}><legend>Model</legend>${option("m", "Nano", "Faster and lighter", "522 MB, installed", state === "idle")}${option("m", "Cohere Transcribe 2B", "More accurate and slower", state === "idle" ? "2.5 GB to download" : state === "busy" ? "Downloading" : "2.5 GB, installed", state !== "idle")}</fieldset>
+  <fieldset ${state === "busy" ? "disabled" : ""}><legend>Run on</legend>${option("d", "CPU", "Works on every computer and uses RAM", "", state !== "error")}${option("d", "GPU", "Faster, uses NVIDIA memory", "", state === "error")}</fieldset>
+  ${state === "error" ? `<fieldset><legend>GPU options</legend><label class="row"><span class="fill">Encoder precision</span>${select("Encoder precision", "Half (fp16)", "Full (fp32)")}</label><label class="row"><span class="fill">Decoder</span>${select("Decoder", "GPU", "CPU")}</label></fieldset>` : ""}
+  <label class="row"><span class="fill"><b>Unload when idle</b></span>${select("Unload when idle", "After 10 minutes", "Immediately", "Never")}</label>
+  <small>${state === "error" ? "No model is loaded." : "Now running: Nano on the CPU, 690 MB of RAM."}</small></div>
+  <div class="dfoot">${state === "busy" ? btn("Cancel download") + btn("Close", "", "data-close") : state === "error" ? btn("Close", "", "data-close") + btn("Try GPU again") + btn("Use the CPU", "primary") : btn("Cancel", "", "data-close") + btn("Unload") + btn("Apply and load", "primary")}</div></dialog>`;
+
+const ready = STATUS.ready("12× real time", "Project saved");
+const editor = (html) => `<div class="editor">${html}</div>`;
+const live = (on) => editor(`<div class="row title">${select("Source", "Microphone: Headset", "Microphone: Built-in", "Tab or window", "Screen")}${on ? `${btn("Stop", "stop record")}<h1 class="clock" aria-label="Recording time">1:52</h1>${level}` : `${btn("Record", "record", 'data-go="live-busy"')}<h1 class="clock" aria-label="Recording time">0:00</h1>`}<span class="fill"></span>${btn('Options <span class="quiet">English, speakers</span>', "menu")}</div>${on
+  ? `${tape({ done: 112, at: 112, audible: 112 })}${tabs("Script", VIEWS.Script(true))}` : `${tape({ done: 0, at: 0, audible: 0 })}${tabs("Script", '<div class="script"><p class="quiet">Press Record when you are ready. Faint words may still change.</p></div>')}`}`);
+
+const SCREENS = {
+  "home-first": ["Home, first run", "Home", firstHome, STATUS.none],
+  "home-return": ["Home, on return", "Home", returnHome, STATUS.rest, 4],
+  "file-idle": ["Transcription, idle", "Editor", editor(`${title("meeting.wav", "7.7 min")}${tape()}${playback(NOW, false)}${tabs("Script")}`), ready],
+  "file-download": ["Transcription, getting the model", "Editor", editor(`${title("interview.mp4", "7.7 min", "Detect language")}<div class="stage">${video(false)}${message("", "Getting the speech model ready", "214 of 522 MB. Transcription starts when the download finishes. You can play the video meanwhile.", btn("Cancel download"), bar(41))}</div>${tape({ done: 0, at: 18 })}${playback(18)}${tabs("Script", '<div class="script"><p class="quiet">Words appear here as they are recognized.</p></div>')}`), STATUS.get],
+  "file-busy": ["Transcription, busy", "Editor", editor(`${title("meeting.wav", "7.7 min")}<section class="card pad row"><b class="busy">Transcribing</b><div class="fill">${bar(64)}</div><span>4:55 of 7:40</span>${btn("Pause")}${btn("Cancel")}</section>${tape({ done: 295 })}${playback()}${tabs("Script")}`), STATUS.ready("12× real time", "Saving as it goes")],
+  "file-error": ["Transcription, error", "Editor", editor(`${title("meeting.wav", "7.7 min")}<section class="card pad row alert" role="alert"><div class="fill"><b class="err">Transcription stopped at 4:55</b><br><small>The connection to the server was lost. Everything up to that point is saved.</small></div>${btn("Resume", "primary")}</section>${tape({ done: 295 })}${playback(NOW, false)}${tabs("Script")}`), STATUS.fail],
+  "editor-video": ["Editor with video", "Editor", editor(`${title("interview.mp4", "7.7 min")}<div class="stage">${video()}${activeCue}</div>${tape()}${playback()}${tabs("Tracks")}`), ready, 4],
+  "live-idle": ["Live recording, idle", "Editor", live(false), STATUS.ready("", "")],
+  "live-busy": ["Live recording, busy", "Editor", live(true), STATUS.ready("0.3 s per update", "Batch paused while recording"), "paused", true],
+  "live-error": ["Live recording, error", "Editor", editor(`<div class="row title"><h1>Recording 19 Dec</h1><small>1:52</small></div><section class="card pad row alert" role="alert"><div class="fill"><b class="err">The microphone was disconnected at 1:52</b><br><small>The audio and text up to that point are safe. The last words may be missing.</small></div>${select("Source", "Choose another microphone", "Built-in")}${btn("Continue recording")}${btn("Discard")}${btn("Save", "primary")}</section>${tape({ done: 112, at: 112, audible: 112 })}${tabs("Script", VIEWS.Script(true).replace('<span class="tent">', '<span class="tent" title="Not confirmed">'))}`), STATUS.ready("", ""), "paused"],
+  "live-save": ["Live recording, finished", "Editor", editor(`<div class="row title"><h1>Recording 19 Dec</h1><small>1:52</small></div><section class="card pad row"><div class="fill"><h2>Keep this recording?</h2><small>Save stores the audio and text in D:\\Media\\Recordings. You can decide later from Home.</small></div>${btn("Discard")}${btn("Save", "primary")}</section>${tape({ done: 112, at: 0, audible: 112 })}${tabs("Script")}`), STATUS.ready("", ""), 4],
+  "model-idle": ["Model dialog, idle", "Home", returnHome, STATUS.ready("", ""), 4, false, "idle"],
+  "model-busy": ["Model dialog, busy", "Home", returnHome, STATUS.ready("", "Downloading 2B, 41%"), 4, false, "busy"],
+  "model-error": ["Model dialog, error", "Home", returnHome, STATUS.rest, 4, false, "error"],
+  online: ["Online", "Online", PAGES.Online, STATUS.rest],
+  batch: ["Batch", "Batch", PAGES.Batch, STATUS.ready("12× real time"), 4],
+  folders: ["Watch folders", "Watch folders", PAGES["Watch folders"], STATUS.rest, 4],
+  api: ["API", "API", PAGES.API, STATUS.rest],
+  settings: ["Settings", "Settings", PAGES.Settings, STATUS.ready("", "")],
+};
+const ROUTES = { Home: "home-return", Editor: "editor-video", Online: "online", Batch: "batch", "Watch folders": "folders", API: "api", Settings: "settings" };
+
+const app = document.getElementById("app"), picker = document.getElementById("view"), theme = document.getElementById("theme");
+const query = new URLSearchParams(location.search), system = matchMedia("(prefers-color-scheme: dark)");
+picker.innerHTML = Object.entries(SCREENS).map(([id, [label]]) => `<option value="${id}">${label}</option>`).join("");
+if (query.has("bare")) document.body.classList.add("bare");
+theme.value = query.get("theme") ?? "";
+const paint = () => { document.documentElement.dataset.theme = theme.value || (system.matches ? "dark" : "light"); };
+
+// Some previewers open the file without a usable address, so the view does not depend on the hash.
+function go(id) {
+  try { history.replaceState(null, "", `#${id}`); } catch { /* no address to update */ }
+  show(id);
+}
+function show(id = location.hash.slice(1)) {
+  if (!SCREENS[id]) id = "home-first";
+  const [label, area, body, status, batch, recording, modal] = SCREENS[id];
+  const nav = Object.keys(ROUTES).map((name) => {
+    const badge = name === "Batch" && batch ? (batch === "paused" ? "<small>Paused</small>" : `<small>${batch} files</small>`) : name === "Editor" && recording ? '<i class="rec"></i><span class="sr">Recording in progress</span>' : "";
+    return `<button type="button" data-go="${ROUTES[name]}" ${name === area ? 'aria-current="page"' : ""} ${name === "Editor" && area !== "Editor" ? "disabled" : ""}>${icon(name)}<span>${name}</span>${badge}</button>`;
+  }).join("");
+  app.innerHTML = `<header class="rail"><span class="brand">Earforge</span><button type="button" class="btn" data-menu aria-expanded="false">Menu</button><nav aria-label="Main">${nav}</nav></header><main>${body}</main><footer class="status" aria-label="Status">${status}</footer>${modal ? dialog(modal) : ""}`;
+  document.title = `${label} · Earforge design prototype`;
+  picker.value = id;
+  app.querySelector("dialog")?.showModal();
+}
+app.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const frame = app.querySelector(".editor"), d = b.dataset;
+  if (d.go) return go(d.go);
+  if (d.tab) {
+    const panel = app.querySelector(".views");
+    panel.outerHTML = tabs(d.tab);
+    app.querySelector(`[data-tab="${d.tab}"]`).focus();
+  }
+  if ("menu" in d) b.setAttribute("aria-expanded", String(b.parentElement.classList.toggle("open")));
+  if ("close" in d) return go("home-return");
+  if ("float" in d) b.textContent = frame.classList.toggle("float") ? "Dock" : "Float";
+  if ("hide" in d) { frame.classList.remove("float"); app.querySelector("[data-float]").textContent = "Float"; frame.classList.add("nov"); app.querySelector("[data-show]").hidden = false; }
+  if ("show" in d) { frame.classList.remove("nov"); b.hidden = true; }
+});
+app.addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key], names = Object.keys(VIEWS);
+  if (!step || !e.target.dataset.tab) return;
+  app.querySelector(`[data-tab="${names.at((names.indexOf(e.target.dataset.tab) + step) % names.length)}"]`).click();
+});
+// Reorder the waiting files. The running one stays first.
+let dragged = null;
+const movable = (row) => row?.querySelector("[data-grip]");
+function moveTo(row, target, after) {
+  after ? target.after(row) : target.before(row);
+  const rows = [...row.parentElement.rows].filter(movable);
+  app.querySelector("#moved").textContent = `${row.cells[0].textContent.trim()}, position ${rows.indexOf(row) + 1} of ${rows.length}`;
+}
+app.addEventListener("pointerdown", (e) => {
+  const grip = e.target.closest("[data-grip]");
+  if (!grip) return;
+  dragged = grip.closest("tr"); dragged.classList.add("drag"); grip.setPointerCapture(e.pointerId);
+});
+app.addEventListener("pointermove", (e) => {
+  if (!dragged) return;
+  const target = [...dragged.parentElement.rows].find((r) => r !== dragged && movable(r) && e.clientY > r.getBoundingClientRect().top && e.clientY < r.getBoundingClientRect().bottom);
+  if (target) moveTo(dragged, target, dragged.rowIndex < target.rowIndex);
+});
+const drop = () => { dragged?.classList.remove("drag"); dragged = null; };
+app.addEventListener("pointerup", drop);
+app.addEventListener("pointercancel", drop);
+app.addEventListener("keydown", (e) => {
+  const down = e.key === "ArrowDown";
+  if (!("grip" in e.target.dataset) || (!down && e.key !== "ArrowUp")) return;
+  e.preventDefault();
+  const row = e.target.closest("tr"), target = down ? row.nextElementSibling : row.previousElementSibling;
+  if (movable(target)) { moveTo(row, target, down); e.target.focus(); }
+});
+app.addEventListener("cancel", () => go("home-return"), true);
+picker.onchange = () => go(picker.value);
+theme.onchange = system.onchange = paint;
+addEventListener("hashchange", () => show());
+paint();
+show();
+</script>
+</body>
+</html>

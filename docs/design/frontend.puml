@@ -1,0 +1,31 @@
+@startuml
+skinparam backgroundColor #FAFBFE
+skinparam defaultFontName Segoe UI
+skinparam defaultFontColor #17304E
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam ArrowColor #56718C
+skinparam rectangleBorderColor #91A6C4
+skinparam rectangleBackgroundColor #EAF0FE
+rectangle "Shared Angular application · strict TypeScript" {
+ rectangle "Home · Editor · Online · Batch\nWatch folders · API · Settings · status bar\nStandalone views + CDK focus and overlays" as UI
+ rectangle "Signals\nSource · job · transcript · worker snapshot" as Store #CFF5E6
+ rectangle "Media renderer\nVideo · tape · playback clock · selection" as Render
+ rectangle "Platform contracts\nOpen · capture · save" as Ports
+ rectangle "API clients\nEngine · packages · speech · translation" as Clients
+ UI --> Store : commands
+ UI --> Render : mount once
+ Render --> Store : seek / commit
+ Store --> Ports
+ Store --> Clients
+}
+rectangle "Browser target\nFile / Blob · capture · download" as Browser
+rectangle "Desktop target\nNative bridge · scoped file handles" as Desktop
+rectangle "pywebview candidate · 012\nOwned dialogs · local file access" as Host #FFF0CB
+rectangle "Python server\nFastAPI · inference worker" as API #CFF5E6
+Ports --> Browser : browser providers
+Ports --> Desktop : desktop providers
+Desktop --> Host
+Clients --> API : HTTP / WebSocket
+Host --> API : authorized media
+@enduml

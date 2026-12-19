@@ -3,14 +3,14 @@ status: planned
 created: 2026-12-16
 priority: medium
 depends_on:
-- '011'
+- '013'
 created_at: 2026-12-16T15:40:55.304954800Z
 updated_at: 2026-12-17T19:15:40.388077Z
 ---
 
 # Automate watched folders
 
-Configure per-folder policies through the UI.
+Configure per-folder policies in the Watch folders area. Jobs enter the [Batch queue](../013-lotes/README.md).
 
 ## Acceptance criteria
 

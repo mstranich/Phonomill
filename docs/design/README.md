@@ -4,13 +4,23 @@
 
 Numbers indicate delivery order. Arrows show direct dependencies. Green marks completed cards. The dotted arrow leads to a parallel research track that does not block delivery.
 
-![Dependencies across fourteen specs](roadmap.svg)
+![Dependencies across eighteen specs](roadmap.svg)
 
 [PlantUML source](roadmap.puml) · [LeanSpec board](../../specs/README.md)
 
 Start the HTTP server manually from 001. After 003, [004](../../specs/004-python-backend/README.md) migrates the backend to Python. [005](../../specs/005-modelos-memoria/README.md) adds runtime controls to the WebUI. [006](../../specs/006-frontend-design/README.md) defines the UX with Impeccable and the Angular architecture. [007](../../specs/007-angular-webui/README.md) migrates the WebUI using Signals and CDK. [008](../../specs/008-model-settings/README.md) adds persistent TOML settings and model management.
 
-Browser and desktop builds share Angular components and services. [010](../../specs/010-desktop/README.md) evaluates pywebview first for native file access. The service and tray arrive in 013 and 014. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
+Browser and desktop builds share Angular components and services. [012](../../specs/012-desktop/README.md) evaluates pywebview first for native file access. The service and tray arrive in 015 and 016. [009](../../specs/009-file-access/README.md) and [010](../../specs/010-projects/README.md) add authorized folders and JSON projects before batch processing. Online sources and subtitle editing follow in 017 and 018. [Boundary research](../research/boundaries.md) uses the frozen 003 baseline.
+
+## Angular client design · 006
+
+[Design system](../../DESIGN.md) · [Prototype](prototype/index.html) · [Workflow review, component map and build targets](frontend.md) · [PlantUML](frontend.puml)
+
+![Angular client and platform adapters](frontend.svg)
+
+[User flow](user-flow.puml)
+
+![From Home to a saved project](user-flow.svg)
 
 ## Python backend · 004 and 005
 

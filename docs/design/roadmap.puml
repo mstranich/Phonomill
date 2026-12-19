@@ -15,15 +15,19 @@ rectangle "**003**   Architecture spike\nCPU comparison" as C #CFF5E6
 rectangle "**004**   Python backend\nAlignment and translation without Node" as M #CFF5E6
 rectangle "**Research**   Cut boundaries\nOverlap and word reconciliation" as R #FFF0CB
 rectangle "**005**   Models and memory\nWebUI · CPU and GPU · load and unload" as D #CFF5E6
-rectangle "**006**   Frontend architecture and UX\nImpeccable · shared Angular design" as UX
+rectangle "**006**   Frontend architecture and UX\nImpeccable · shared Angular design" as UX #CFF5E6
 rectangle "**007**   Angular WebUI\nSignals · CDK · browser and desktop builds" as UI
 rectangle "**008**   Settings and models\nTOML · install and remove" as E
-rectangle "**009**   Speaker diarization\nThreshold · corrections · SRT" as F
-rectangle "**010**   Desktop app\nEvaluate pywebview · direct disk access" as G
-rectangle "**011**   Batch processing\nRecoverable queue" as H
-rectangle "**012**   Watched folders\nAutomatic policies" as I
-rectangle "**013**   Background service\nOptional startup at sign-in" as J
-rectangle "**014**   System tray\nStatus and controls" as K
+rectangle "**011**   Speaker diarization\nThreshold · corrections · SRT" as F
+rectangle "**012**   Desktop app\nEvaluate pywebview · direct disk access" as G
+rectangle "**013**   Batch processing\nRecoverable queue" as H
+rectangle "**014**   Watched folders\nAutomatic policies" as I
+rectangle "**015**   Background service\nOptional startup at sign-in" as J
+rectangle "**016**   System tray\nStatus and controls" as K
+rectangle "**009**   File access\nAuthorized folders in the browser" as FA
+rectangle "**010**   Projects\nJSON linked to media · SRT output" as P
+rectangle "**017**   Online sources\nPodcasts · YouTube · Spotify links" as O
+rectangle "**018**   Subtitle editing\nTiming · split and merge" as T
 A -right-> B
 B -right-> C
 C --> M
@@ -35,6 +39,12 @@ UI -left-> E
 E --> F
 F --> G
 E --> H
+UI --> FA
+FA --> P
+P --> H
+P --> O
+P --> T
+F --> T
 H --> I
 E --> J
 G --> K
