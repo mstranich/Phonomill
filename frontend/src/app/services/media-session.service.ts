@@ -1,0 +1,441 @@
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Subject } from 'rxjs';
+import { buildCues, formatSrt } from '../utils/cues';
+import { SessionStore } from './session-store.service';
+
+export type VideoMode = 'inline' | 'pip' | 'hidden';
+export type EditorView = 'script' | 'timeline' | 'tracks';
+export type SessionMode = 'file' | 'live' | 'saved';
+
+export interface TranscriptWord {
+  readonly id: number;
+  text: string;
+  start: number;
+  end: number;
+  speaker: number;
+}
+
+export interface CompletedBlock {
+  start: number;
+  end: number;
+}
+
+export interface TranscriptTurn {
+  readonly id: number;
+  speaker: number;
+  start: number;
+  end: number;
+  words: TranscriptWord[];
+}
+
+export interface SavedSegmentInput {
+  start: number;
+  end: number;
+  text: string;
+  words?: Array<{ text: string; start: number; end: number; speaker?: number }>;
+}
+
+@Injectable({ providedIn: 'root' })
+export class MediaSessionService {
+  private readonly store = inject(SessionStore);
+
+  readonly documentId = signal(0);
+  readonly activeKey = signal<string | null>(null);
+  readonly isPartial = signal(false);
+  readonly mode = signal<SessionMode>('file');
+  readonly mediaName = signal<string | null>(null);
+  readonly objectUrl = signal<string | null>(null);
+  readonly isVideo = signal(false);
+  readonly file = signal<File | null>(null);
+  readonly waveformPeaks = signal<Float32Array | null>(null);
+
+  readonly playing = signal(false);
+  readonly currentTime = signal(0);
+  readonly duration = signal(0);
+  readonly playbackRate = signal(1);
+  readonly videoMode = signal<VideoMode>('inline');
+
+  readonly words = signal<TranscriptWord[]>([]);
+  readonly completedBlocks = signal<CompletedBlock[]>([]);
+  readonly speakers = signal<string[]>(['Speaker 1', 'Speaker 2']);
+
+  readonly hasActiveDocument = computed(() => this.mediaName() !== null);
+
+  readonly seek$ = new Subject<number>();
+
+  private audioEl: HTMLAudioElement | null = null;
+
+  readonly cues = computed(() => buildCues(this.words()));
+
+  readonly activeWordIndex = computed(() => {
+    const t = this.currentTime();
+    const list = this.words();
+    if (!list.length) return -1;
+    for (let i = 0; i < list.length; i++) {
+      if (t >= list[i].start && t <= list[i].end) return i;
+      if (t < list[i].start) return Math.max(0, i - 1);
+    }
+    return list.length - 1;
+  });
+
+  readonly turns = computed<TranscriptTurn[]>(() => {
+    const list = this.words();
+    const result: TranscriptTurn[] = [];
+    for (const w of list) {
+      const prev = result[result.length - 1];
+      if (!prev || prev.speaker !== w.speaker || w.start - prev.end > 1.8) {
+        result.push({
+          id: result.length,
+          speaker: w.speaker,
+          start: w.start,
+          end: w.end,
+          words: [w],
+        });
+      } else {
+        prev.words.push(w);
+        prev.end = Math.max(prev.end, w.end);
+      }
+    }
+    return result;
+  });
+
+  readonly activeTurn = computed<TranscriptTurn | null>(() => {
+    const idx = this.activeWordIndex();
+    if (idx < 0) return null;
+    const word = this.words()[idx];
+    return this.turns().find((turn) => word.start >= turn.start && word.end <= turn.end) ?? null;
+  });
+
+  readonly activeSubtitle = computed(() => {
+    const t = this.currentTime();
+    const list = this.cues();
+    if (!list.length) return '';
+    for (const cue of list) {
+      if (t >= cue.start && t <= cue.end) return cue.text;
+    }
+    return '';
+  });
+
+  openLocalFile(file: File): void {
+    this.stopAudioElement();
+    this.releaseObjectUrl();
+    const url = URL.createObjectURL(file);
+    const video = file.type.startsWith('video/') || /\.(mp4|webm|mkv|mov|m4v)$/i.test(file.name);
+    this.documentId.update((n) => n + 1);
+    const docId = this.documentId();
+    this.activeKey.set(null);
+    this.isPartial.set(false);
+    this.mode.set('file');
+    this.mediaName.set(file.name);
+    this.file.set(file);
+    this.objectUrl.set(url);
+    this.isVideo.set(video);
+    this.waveformPeaks.set(null);
+    this.videoMode.set('inline');
+    this.playing.set(false);
+    this.currentTime.set(0);
+    this.duration.set(0);
+    this.words.set([]);
+    this.completedBlocks.set([]);
+    this.speakers.set(['Speaker 1']);
+    if (!video) {
+      this.attachAudioElement(url);
+    }
+    void this.restoreSavedForFile(file, docId);
+  }
+
+  private async restoreSavedForFile(file: File, docId: number): Promise<void> {
+    try {
+      const fp = await this.store.fingerprint(file);
+      const saved = await this.store.findByFingerprint(fp, 'q4');
+      if (!saved || docId !== this.documentId() || this.words().length > 0) return;
+      this.activeKey.set(saved.key);
+      this.isPartial.set(!saved.complete);
+      this.words.set(saved.words.map((w, i) => ({ ...w, id: i })));
+      this.completedBlocks.set(saved.completedBlocks ? [...saved.completedBlocks] : []);
+      if (saved.speakers.length > 0) {
+        this.speakers.set([...saved.speakers]);
+      }
+      if (saved.peaks && saved.peaks.length > 0) {
+        this.waveformPeaks.set(new Float32Array(saved.peaks));
+      }
+    } catch {
+      // Ignore recovery failure
+    }
+  }
+
+  openSavedDocument(
+    key: string,
+    title: string,
+    words: readonly TranscriptWord[],
+    speakers: readonly string[],
+    audioBlob?: Blob,
+    peaks?: number[],
+    complete = true,
+    completedBlocks?: CompletedBlock[],
+  ): void {
+    this.stopAudioElement();
+    this.releaseObjectUrl();
+    this.documentId.update((n) => n + 1);
+    this.activeKey.set(key);
+    this.isPartial.set(!complete);
+    this.mode.set('saved');
+    this.mediaName.set(title);
+    this.file.set(null);
+    this.isVideo.set(false);
+    this.waveformPeaks.set(peaks && peaks.length > 0 ? new Float32Array(peaks) : null);
+    this.playing.set(false);
+    this.currentTime.set(0);
+    this.words.set(words.map((w, i) => ({ ...w, id: i })));
+    this.completedBlocks.set(completedBlocks ? [...completedBlocks] : []);
+    this.speakers.set(speakers.length > 0 ? [...speakers] : ['Speaker 1', 'Speaker 2']);
+    const maxEnd = words.reduce((m, w) => Math.max(m, w.end), 0);
+    this.duration.set(maxEnd);
+    if (audioBlob) {
+      const url = URL.createObjectURL(audioBlob);
+      this.objectUrl.set(url);
+      this.attachAudioElement(url);
+    } else {
+      this.objectUrl.set(null);
+    }
+  }
+
+  openLiveSession(label = 'Live recording'): void {
+    this.stopAudioElement();
+    this.releaseObjectUrl();
+    this.documentId.update((n) => n + 1);
+    this.activeKey.set(null);
+    this.mode.set('live');
+    this.mediaName.set(label);
+    this.file.set(null);
+    this.isVideo.set(false);
+    this.waveformPeaks.set(null);
+    this.playing.set(false);
+    this.currentTime.set(0);
+    this.duration.set(0);
+    this.words.set([]);
+    this.speakers.set(['Speaker 1', 'Speaker 2']);
+  }
+
+  attachRecordedAudio(wavBlob: Blob, pcm: Float32Array): void {
+    this.stopAudioElement();
+    this.releaseObjectUrl();
+    const url = URL.createObjectURL(wavBlob);
+    this.objectUrl.set(url);
+    this.isVideo.set(false);
+    this.setWaveformFromPcm(pcm);
+    if (pcm.length > 0) {
+      this.duration.set(Math.max(this.duration(), pcm.length / 16000));
+    }
+    this.attachAudioElement(url);
+  }
+
+  setWaveformFromPcm(pcm: Float32Array, bins = 400): void {
+    if (!pcm.length) {
+      this.waveformPeaks.set(null);
+      return;
+    }
+    const peaks = new Float32Array(bins);
+    const step = pcm.length / bins;
+    let maxPeak = 0;
+    for (let i = 0; i < bins; i++) {
+      const start = Math.floor(i * step);
+      const end = Math.min(pcm.length, Math.floor((i + 1) * step));
+      let peak = 0;
+      for (let j = start; j < end; j++) {
+        const a = Math.abs(pcm[j]);
+        if (a > peak) peak = a;
+      }
+      peaks[i] = peak;
+      if (peak > maxPeak) maxPeak = peak;
+    }
+    if (maxPeak > 0) {
+      for (let i = 0; i < bins; i++) peaks[i] /= maxPeak;
+    }
+    this.waveformPeaks.set(peaks);
+  }
+
+  clearWords(): void {
+    this.words.set([]);
+    this.completedBlocks.set([]);
+  }
+
+  insertBlockWords(
+    docId: number,
+    blockStart: number,
+    blockEnd: number,
+    newWords: Array<{ text: string; start: number; end: number; speaker?: number }>,
+  ): void {
+    if (docId !== this.documentId()) return;
+    let maxEnd = Math.max(this.duration(), blockEnd);
+    this.words.update((existing) => {
+      const kept = existing.filter((w) => w.end <= blockStart + 1e-3 || w.start >= blockEnd - 1e-3);
+      const added = newWords
+        .filter((w) => w.text.trim().length > 0)
+        .map((w) => {
+          if (w.end > maxEnd) maxEnd = w.end;
+          return {
+            id: 0,
+            text: w.text,
+            start: w.start,
+            end: w.end,
+            speaker: w.speaker ?? 0,
+          };
+        });
+      const merged = [...kept, ...added].sort((a, b) => a.start - b.start);
+      return merged.map((w, idx) => ({ ...w, id: idx }));
+    });
+    this.completedBlocks.update((blocks) => {
+      const exists = blocks.some(
+        (b) => Math.abs(b.start - blockStart) < 1e-3 && Math.abs(b.end - blockEnd) < 1e-3,
+      );
+      if (exists) return blocks;
+      return [...blocks, { start: blockStart, end: blockEnd }].sort((a, b) => a.start - b.start);
+    });
+    if (maxEnd > this.duration()) {
+      this.duration.set(maxEnd);
+    }
+  }
+
+  appendWordsForDocument(
+    docId: number,
+    newWords: Array<{ text: string; start: number; end: number; speaker?: number }>,
+  ): void {
+    if (docId !== this.documentId()) return;
+    this.appendWords(newWords);
+  }
+
+  appendWords(
+    newWords: Array<{ text: string; start: number; end: number; speaker?: number }>,
+  ): void {
+    if (!newWords.length) return;
+    let maxEnd = this.duration();
+    this.words.update((existing) => {
+      let nextId = existing.length > 0 ? existing[existing.length - 1].id + 1 : 0;
+      const added: TranscriptWord[] = newWords
+        .filter((w) => w.text.trim().length > 0)
+        .map((w) => {
+          if (w.end > maxEnd) maxEnd = w.end;
+          return {
+            id: nextId++,
+            text: w.text,
+            start: w.start,
+            end: w.end,
+            speaker: w.speaker ?? 0,
+          };
+        });
+      return added.length > 0 ? [...existing, ...added] : existing;
+    });
+    if (maxEnd > this.duration()) {
+      this.duration.set(maxEnd);
+    }
+  }
+
+  togglePlay(): void {
+    if (!this.isVideo() && this.audioEl) {
+      if (this.audioEl.paused) {
+        void this.audioEl.play();
+      } else {
+        this.audioEl.pause();
+      }
+      return;
+    }
+    this.seek$.next(this.currentTime());
+  }
+
+  setPlaybackRate(rate: number): void {
+    this.playbackRate.set(rate);
+    if (this.audioEl) {
+      this.audioEl.playbackRate = rate;
+    }
+  }
+
+  seek(time: number): void {
+    const dur = this.duration();
+    const clamped = Math.max(0, dur > 0 ? Math.min(dur, time) : time);
+    this.currentTime.set(clamped);
+    if (!this.isVideo() && this.audioEl) {
+      this.audioEl.currentTime = clamped;
+    }
+    this.seek$.next(clamped);
+  }
+
+  renameSpeaker(index: number, name: string): void {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    this.speakers.update((list) => list.map((item, i) => (i === index ? trimmed : item)));
+    const key = this.activeKey();
+    if (key) {
+      void this.store.updateSpeakers(key, this.words(), this.speakers());
+    }
+  }
+
+  reassignTurnSpeaker(turn: TranscriptTurn, speakerIndex: number): void {
+    const ids = new Set(turn.words.map((w) => w.id));
+    this.words.update((list) =>
+      list.map((w) => (ids.has(w.id) ? { ...w, speaker: speakerIndex } : w)),
+    );
+    const key = this.activeKey();
+    if (key) {
+      void this.store.updateSpeakers(key, this.words(), this.speakers());
+    }
+  }
+
+  speakerName(index: number): string {
+    return this.speakers()[index] ?? `Speaker ${index + 1}`;
+  }
+
+  buildSrt(): string {
+    return formatSrt(this.cues());
+  }
+
+  buildJson(): string {
+    return JSON.stringify(
+      {
+        title: this.mediaName(),
+        speakers: this.speakers(),
+        turns: this.turns().map((t) => ({
+          speaker: t.speaker,
+          start: t.start,
+          end: t.end,
+          text: t.words.map((w) => w.text).join(' '),
+          words: t.words.map((w) => ({ text: w.text, start: w.start, end: w.end })),
+        })),
+      },
+      null,
+      2,
+    );
+  }
+
+  private attachAudioElement(url: string): void {
+    if (typeof Audio === 'undefined') return;
+    const el = new Audio(url);
+    el.playbackRate = this.playbackRate();
+    el.addEventListener('loadedmetadata', () => {
+      if (Number.isFinite(el.duration) && el.duration > 0) {
+        this.duration.set(el.duration);
+      }
+    });
+    el.addEventListener('timeupdate', () => this.currentTime.set(el.currentTime));
+    el.addEventListener('play', () => this.playing.set(true));
+    el.addEventListener('pause', () => this.playing.set(false));
+    el.addEventListener('ended', () => this.playing.set(false));
+    this.audioEl = el;
+  }
+
+  private stopAudioElement(): void {
+    if (this.audioEl) {
+      this.audioEl.pause();
+      this.audioEl.src = '';
+      this.audioEl = null;
+    }
+  }
+
+  private releaseObjectUrl(): void {
+    const prev = this.objectUrl();
+    if (prev) {
+      URL.revokeObjectURL(prev);
+      this.objectUrl.set(null);
+    }
+  }
+}

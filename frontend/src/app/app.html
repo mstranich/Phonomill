@@ -1,0 +1,80 @@
+<div id="app">
+  <aside class="rail" [class.open]="menuOpen()">
+    <div class="brand">Earforge</div>
+    <button
+      type="button"
+      class="btn menu-toggle"
+      [attr.aria-expanded]="menuOpen()"
+      aria-controls="main-nav"
+      (click)="toggleMenu()"
+    >
+      Menu
+    </button>
+    <nav id="main-nav" aria-label="Primary navigation">
+      <a routerLink="/home" routerLinkActive="current" (click)="closeMenu()">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
+        </svg>
+        <span>Home</span>
+      </a>
+      <a
+        routerLink="/editor"
+        routerLinkActive="current"
+        [class.disabled]="!hasActiveDocument()"
+        [attr.aria-disabled]="!hasActiveDocument()"
+        [attr.tabindex]="hasActiveDocument() ? null : -1"
+        (click)="closeMenu()"
+      >
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 6h16M4 12h10M4 18h14" />
+        </svg>
+        @if (isRecording()) {
+          <span class="rec" aria-label="Recording"></span>
+        }
+        <span>Editor</span>
+      </a>
+      <a routerLink="/online" routerLinkActive="current" (click)="closeMenu()">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+        </svg>
+        <span>Online</span>
+      </a>
+      <a routerLink="/batch" routerLinkActive="current" (click)="closeMenu()">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="5" rx="1.5" />
+          <rect x="4" y="11" width="16" height="5" rx="1.5" />
+          <path d="M6 20h12" />
+        </svg>
+        <span>Batch</span>
+      </a>
+      <a routerLink="/folders" routerLinkActive="current" (click)="closeMenu()">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        </svg>
+        <span>Watch folders</span>
+      </a>
+      <a routerLink="/api" routerLinkActive="current" (click)="closeMenu()">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" />
+        </svg>
+        <span>API</span>
+      </a>
+      <a class="bottom" routerLink="/settings" routerLinkActive="current" (click)="closeMenu()">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"
+          />
+        </svg>
+        <span>Settings</span>
+      </a>
+    </nav>
+  </aside>
+
+  <main>
+    <router-outlet />
+  </main>
+
+  <app-status-bar class="status-host" />
+</div>

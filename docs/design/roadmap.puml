@@ -28,6 +28,7 @@ rectangle "**015**   Background service\nOptional startup at sign-in" as J
 rectangle "**016**   System tray\nStatus and controls" as K
 rectangle "**017**   Online sources\nPodcasts · YouTube · Spotify links" as O
 rectangle "**018**   Subtitle editing\nTiming · split and merge" as T
+rectangle "**019**   Recent storage\nDisk index · draft" as RS #F4F6FA
 A -right-> B
 B -right-> C
 C --> M
@@ -49,4 +50,6 @@ H --> I
 E --> J
 G --> K
 J --> K
+G --> RS
+P --> RS
 @enduml

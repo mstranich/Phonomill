@@ -22,5 +22,6 @@ Numbers indicate delivery order. Each spec lists its direct dependencies.
 - [016 · Control Earforge from the system tray](016-bandeja/README.md)
 - [017 · Transcribe online sources](017-online-sources/README.md)
 - [018 · Edit subtitle timing and layout](018-subtitle-editing/README.md)
+- [019 · Store recent files and projects on disk](019-recent-storage/README.md)
 
 Parallel research after 003 · [Additional context at audio boundaries](../docs/research/boundaries.md)

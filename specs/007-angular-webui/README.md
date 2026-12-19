@@ -1,5 +1,5 @@
 ---
-status: planned
+status: in-progress
 created: 2026-12-17
 priority: high
 depends_on:
@@ -23,4 +23,4 @@ Implement the [reviewed design](../006-frontend-design/README.md) incrementally.
 - [ ] Integrate file transcription and live dictation over the existing API with progress, cancellation and recoverable errors. Keep local video playback in the browser and send audio blocks without uploading a copy of the video.
 - [ ] Verify parity with the existing WebUI before switching over. Keep podcasts available until [017](../017-online-sources/README.md) replaces them. Cover microphone and tab capture, media selection, podcasts, synchronized playback, timeline, editing, speakers, translation, exports, saved transcripts, engine controls, storage and measurements. Document manual checks where automation is unavailable.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Review](review.md) · [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)

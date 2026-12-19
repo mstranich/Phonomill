@@ -73,10 +73,39 @@ async def headers(req: Request, call_next):
     return res
 
 
+_ANGULAR_ROUTES = {"", "home", "editor", "online", "batch", "folders", "api", "settings"}
+
+
+def _angular_dist_dir():
+    base = ROOT / "frontend" / "dist" / "browser"
+    nested = base / "browser"
+    if (nested / "index.html").is_file():
+        return nested
+    if (base / "index.html").is_file():
+        return base
+    return None
+
+
 @app.get("/")
 @app.get("/index.html")
 def index():
     return FileResponse(ROOT / "index.html")
+
+
+@app.get("/app")
+@app.get("/app/")
+@app.get("/app/{path:path}")
+def angular_app(path: str = ""):
+    dist_dir = _angular_dist_dir()
+    if dist_dir is None:
+        raise HTTPException(404, "Angular browser build not found")
+    if path:
+        candidate = (dist_dir / path).resolve()
+        if candidate.is_relative_to(dist_dir.resolve()) and candidate.is_file():
+            return FileResponse(candidate)
+    if path.rstrip("/") in _ANGULAR_ROUTES:
+        return FileResponse(dist_dir / "index.html")
+    raise HTTPException(404)
 
 
 @app.get("/api/models")
