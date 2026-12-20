@@ -15,6 +15,11 @@ export interface SavedTranscript {
   language: string;
   savedAt: number;
   complete: boolean;
+  durationSec?: number;
+  stoppedAtSec?: number;
+  speakerCount?: number;
+  isLive?: boolean;
+  undecidedLive?: boolean;
   hasAudio?: boolean;
   audioBytes?: number;
 }
@@ -46,7 +51,7 @@ export interface LegacyChunk {
 
 export interface LegacySpeakerRecord {
   key: string;
-  state?: { clusters?: Array<{ name?: string }> };
+  state?: { clusters?: Array<{ name?: string; into?: number | null }> };
   labels?: Array<[number, Array<number | null> | null]>;
 }
 
@@ -55,6 +60,32 @@ export function parseLegacyTranscript(
   chunks: readonly LegacyChunk[],
   spk?: LegacySpeakerRecord,
 ): StoredDocument {
+  const clusters = spk?.state?.clusters ?? [];
+  const resolveCluster = (id: number): number => {
+    let cur = id;
+    const seen = new Set<number>();
+    while (cur >= 0 && cur < clusters.length && clusters[cur]?.into != null && !seen.has(cur)) {
+      seen.add(cur);
+      cur = clusters[cur].into as number;
+    }
+    return cur;
+  };
+
+  const canonicalIds: number[] = [];
+  const canonicalIndex = new Map<number, number>();
+  for (let i = 0; i < clusters.length; i++) {
+    const root = resolveCluster(i);
+    if (!canonicalIndex.has(root)) {
+      canonicalIndex.set(root, canonicalIds.length);
+      canonicalIds.push(root);
+    }
+  }
+  const mapSpeaker = (raw: number | null | undefined): number => {
+    if (raw == null || raw < 0) return 0;
+    const root = resolveCluster(raw);
+    return canonicalIndex.get(root) ?? 0;
+  };
+
   const sortedChunks = [...chunks].sort((a, b) => a.start - b.start);
   const labelPairs = spk?.labels ?? [];
   const words: StoredWord[] = [];
@@ -68,7 +99,7 @@ export function parseLegacyTranscript(
           text: w.text,
           start: w.start,
           end: w.end,
-          speaker: wordSpks?.[idx] ?? 0,
+          speaker: mapSpeaker(wordSpks?.[idx]),
         });
       });
     } else if (c.text?.trim()) {
@@ -77,14 +108,16 @@ export function parseLegacyTranscript(
         text: c.text.trim(),
         start: c.start,
         end: c.end,
-        speaker: wordSpks?.[0] ?? 0,
+        speaker: mapSpeaker(wordSpks?.[0]),
       });
     }
   }
-  const clusters = spk?.state?.clusters ?? [];
   const speakers =
-    clusters.length > 0
-      ? clusters.map((c, i) => (c.name && c.name.trim() ? c.name.trim() : `Speaker ${i + 1}`))
+    canonicalIds.length > 0
+      ? canonicalIds.map((root, i) => {
+          const name = clusters[root]?.name;
+          return name && name.trim() ? name.trim() : `Speaker ${i + 1}`;
+        })
       : ['Speaker 1'];
   const keyParts = meta.key.split('|');
   const modelFromKey = keyParts.length >= 2 && keyParts[1] ? keyParts[1] : 'q4';
@@ -96,6 +129,9 @@ export function parseLegacyTranscript(
     language: meta.language || langFromKey,
     savedAt: meta.savedAt ?? Date.now(),
     complete: Boolean(meta.complete),
+    durationSec: words.reduce((m, w) => Math.max(m, w.end), 0),
+    stoppedAtSec: !meta.complete ? sortedChunks.reduce((m, c) => Math.max(m, c.end), 0) : undefined,
+    speakerCount: speakers.length,
     words,
     speakers,
     completedBlocks: sortedChunks.map((c) => ({ start: c.start, end: c.end })),
@@ -150,6 +186,10 @@ export class SessionStore {
       language?: string;
       complete: boolean;
       savedAt?: number;
+      durationSec?: number;
+      stoppedAtSec?: number;
+      isLive?: boolean;
+      undecidedLive?: boolean;
     },
     words: readonly StoredWord[],
     speakers: readonly string[],
@@ -181,6 +221,16 @@ export class SessionStore {
             const audioBlob = opts?.audioBlob ?? existing?.audioBlob;
             const peaks = opts?.peaks ?? existing?.peaks;
             const completedBlocks = opts?.completedBlocks ?? existing?.completedBlocks;
+            const maxWordEnd = words.reduce((m, w) => Math.max(m, w.end), 0);
+            const durationSec =
+              meta.durationSec ??
+              existing?.durationSec ??
+              (maxWordEnd > 0 ? maxWordEnd : undefined);
+            const stoppedAtSec = meta.complete
+              ? undefined
+              : (meta.stoppedAtSec ??
+                completedBlocks?.reduce((m, b) => Math.max(m, b.end), 0) ??
+                maxWordEnd);
             const doc: StoredDocument = {
               key: meta.key,
               name: meta.name,
@@ -188,6 +238,11 @@ export class SessionStore {
               language: meta.language ?? 'auto',
               savedAt: meta.savedAt ?? Date.now(),
               complete: meta.complete,
+              durationSec,
+              ...(stoppedAtSec ? { stoppedAtSec } : {}),
+              speakerCount: speakers.length,
+              isLive: meta.isLive ?? existing?.isLive,
+              undecidedLive: meta.undecidedLive ?? existing?.undecidedLive,
               hasAudio: Boolean(audioBlob),
               audioBytes: audioBlob?.size ?? 0,
               words: words.map((w) => ({
@@ -259,6 +314,7 @@ export class SessionStore {
               ...existing,
               words: nextWords,
               speakers: [...speakers],
+              speakerCount: speakers.length,
               savedAt: Date.now(),
             });
           };
@@ -345,7 +401,10 @@ export class SessionStore {
     for (const doc of legacyDocs) {
       if (deleted.has(doc.key)) continue;
       const existing = await this.loadTranscript(doc.key);
-      const hasBrokenSpeakers = Boolean(existing?.speakers.some((s) => /^\d+(,\d+)+$/.test(s)));
+      const hasBrokenSpeakers = Boolean(
+        existing?.speakers.some((s) => /^\d+(,\d+)+$/.test(s)) ||
+        existing?.words.some((w) => w.speaker == null),
+      );
       if (!existing || hasBrokenSpeakers) {
         await this.saveTranscript(
           {
@@ -464,13 +523,32 @@ export class SessionStore {
             const docs = (getAll.result as StoredDocument[]) ?? [];
             resolve(
               docs.map(
-                ({ key, name, model, language, savedAt, complete, hasAudio, audioBytes }) => ({
+                ({
                   key,
                   name,
                   model,
                   language,
                   savedAt,
                   complete,
+                  durationSec,
+                  stoppedAtSec,
+                  speakerCount,
+                  isLive,
+                  undecidedLive,
+                  hasAudio,
+                  audioBytes,
+                }) => ({
+                  key,
+                  name,
+                  model,
+                  language,
+                  savedAt,
+                  complete,
+                  durationSec,
+                  stoppedAtSec,
+                  speakerCount,
+                  isLive,
+                  undecidedLive,
                   hasAudio,
                   audioBytes,
                 }),

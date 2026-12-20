@@ -163,4 +163,104 @@ describe('Review regressions (C1-C3, E1-E7)', () => {
     speech.cancel();
     expect(session.isPartial()).toBe(true);
   });
+
+  it('6th review: parseLegacyTranscript collapses merged speaker clusters (into)', () => {
+    const doc = parseLegacyTranscript(
+      { key: 'k|q4|en|verbatim', name: 'merged.wav', savedAt: 1000, complete: true },
+      [
+        {
+          key: 'k|q4|en|verbatim',
+          start: 0,
+          end: 5,
+          words: [
+            { text: 'Hi', start: 0, end: 1 },
+            { text: 'again', start: 1, end: 2 },
+          ],
+        },
+      ],
+      {
+        key: 'k|q4|en|verbatim',
+        state: { clusters: [{ name: 'Alice' }, { name: 'Voice 2', into: 0 }] },
+        labels: [[0, [0, 1]]],
+      },
+    );
+    expect(doc.speakers).toEqual(['Alice']);
+    expect(doc.words.map((w) => w.speaker)).toEqual([0, 0]);
+  });
+
+  it('6th review: full simulated WebSocket transcription saves ordered words', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient()],
+    });
+    const speech = TestBed.inject(SpeechSessionService);
+    const session = TestBed.inject(MediaSessionService);
+    const store = TestBed.inject(SessionStore);
+    const saveSpy = vi.spyOn(store, 'saveTranscript').mockResolvedValue();
+    vi.spyOn(store, 'fingerprint').mockResolvedValue('fp-ws');
+
+    const fakeWs = {
+      readyState: WebSocket.OPEN,
+      onmessage: null as ((ev: { data: string }) => void) | null,
+      onclose: null as (() => void) | null,
+      onerror: null as (() => void) | null,
+      send: vi.fn((payload: string | ArrayBuffer) => {
+        if (typeof payload === 'string') {
+          const msg = JSON.parse(payload) as { type: string };
+          if (msg.type === 'start') {
+            queueMicrotask(() =>
+              fakeWs.onmessage?.({ data: JSON.stringify({ type: 'ready', model: 'q4' }) }),
+            );
+          }
+        } else {
+          queueMicrotask(() =>
+            fakeWs.onmessage?.({
+              data: JSON.stringify({
+                type: 'final',
+                text: 'Hello world.',
+                start: 0,
+                end: 2,
+                words: [
+                  { text: 'Hello', start: 0.1, end: 0.8 },
+                  { text: 'world', start: 0.9, end: 1.5 },
+                ],
+              }),
+            }),
+          );
+        }
+      }),
+      close: vi.fn(),
+    };
+
+    const origAudioCtx = globalThis.AudioContext;
+    const pcm = new Float32Array(16000 * 2);
+    globalThis.AudioContext = class {
+      decodeAudioData = vi.fn().mockResolvedValue({
+        numberOfChannels: 1,
+        length: pcm.length,
+        getChannelData: () => pcm,
+      });
+      close = vi.fn().mockResolvedValue(undefined);
+    } as unknown as typeof AudioContext;
+
+    vi.spyOn(
+      speech as unknown as { openSocket: () => Promise<WebSocket> },
+      'openSocket',
+    ).mockResolvedValue(fakeWs as unknown as WebSocket);
+
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:test-clip');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      const file = new File([new Uint8Array(64)], 'clip.wav', { type: 'audio/wav' });
+      session.openLocalFile(file);
+      await speech.transcribeFile(file, false);
+      expect(session.words().map((w) => w.text)).toEqual(['Hello', 'world.']);
+      expect(saveSpy).toHaveBeenCalled();
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+      globalThis.AudioContext = origAudioCtx;
+    }
+  });
 });

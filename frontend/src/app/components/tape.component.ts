@@ -3,11 +3,13 @@ import {
   Component,
   ElementRef,
   NgZone,
+  OnDestroy,
   ViewChild,
   effect,
   inject,
   input,
   output,
+  signal,
 } from '@angular/core';
 import { TranscriptTurn } from '../services/media-session.service';
 
@@ -15,28 +17,31 @@ import { TranscriptTurn } from '../services/media-session.service';
   selector: 'app-tape',
   standalone: true,
   template: `
-    <div class="tape-wrap" (pointerdown)="onSeekPointer($event)">
+    <div #wrap class="tape-wrap" (pointerdown)="onSeekPointer($event)">
       <div class="tape">
         <canvas #canvas class="tape-canvas"></canvas>
-        <div class="head-line" [style.left.%]="playheadPercent()"></div>
       </div>
       <div class="scale">
         @for (tick of ticks(); track tick.time) {
           <small [style.left.%]="tick.pct">{{ tick.label }}</small>
         }
       </div>
+      <i class="head-line" [style.left.%]="playheadPercent()"></i>
     </div>
   `,
   styles: `
+    :host {
+      display: block;
+    }
     .tape-wrap {
+      position: relative;
       cursor: pointer;
       user-select: none;
+      overflow: hidden;
     }
     .tape {
       position: relative;
       height: 62px;
-      background: var(--paper);
-      border-bottom: 1px solid var(--rule);
       overflow: hidden;
     }
     .tape-canvas {
@@ -60,30 +65,35 @@ import { TranscriptTurn } from '../services/media-session.service';
     }
     .scale small {
       position: absolute;
-      top: 2px;
-      padding-left: 4px;
+      top: 0;
+      padding-left: 5px;
       font-size: 12px;
       color: var(--graphite);
     }
   `,
 })
-export class TapeComponent implements AfterViewInit {
+export class TapeComponent implements AfterViewInit, OnDestroy {
   private readonly ngZone = inject(NgZone);
   @ViewChild('canvas', { static: true }) private canvasRef!: ElementRef<HTMLCanvasElement>;
+  @ViewChild('wrap', { static: true }) private wrapRef!: ElementRef<HTMLElement>;
 
   readonly duration = input(0);
   readonly currentTime = input(0);
   readonly turns = input<TranscriptTurn[]>([]);
   readonly peaks = input<Float32Array | null>(null);
+  readonly liveMode = input(false);
   readonly seekRequested = output<number>();
 
   private viewReady = false;
+  private resizeObs: ResizeObserver | null = null;
+  private readonly hostWidth = signal(1200);
 
   constructor() {
     effect(() => {
       this.turns();
       this.duration();
       this.peaks();
+      this.liveMode();
       if (this.viewReady) {
         this.scheduleDraw();
       }
@@ -92,23 +102,55 @@ export class TapeComponent implements AfterViewInit {
 
   ngAfterViewInit(): void {
     this.viewReady = true;
+    const el = this.wrapRef.nativeElement;
+    if (el.clientWidth > 0) {
+      this.hostWidth.set(el.clientWidth);
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObs = new ResizeObserver((entries) => {
+        const w = entries[0]?.contentRect?.width;
+        if (w && w > 0) {
+          this.hostWidth.set(Math.round(w));
+          this.scheduleDraw();
+        }
+      });
+      this.resizeObs.observe(el);
+    }
     this.scheduleDraw();
+  }
+
+  ngOnDestroy(): void {
+    this.resizeObs?.disconnect();
+  }
+
+  protected spanSeconds(): number {
+    const dur = this.duration();
+    if (this.liveMode()) {
+      return Math.max(460, dur);
+    }
+    return dur > 0 ? dur : 460;
   }
 
   protected playheadPercent(): number {
     const dur = this.duration();
     if (!dur || dur <= 0) return 0;
-    return Math.min(100, Math.max(0, (this.currentTime() / dur) * 100));
+    const span = this.spanSeconds();
+    return Math.min(100, Math.max(0, (this.currentTime() / span) * 100));
   }
 
   protected ticks(): Array<{ time: number; pct: number; label: string }> {
-    const dur = this.duration();
-    if (!dur || dur <= 0) return [{ time: 0, pct: 0, label: '0:00' }];
-    const count = 6;
+    const span = this.spanSeconds();
+    const maxTicks = Math.max(4, Math.floor(this.hostWidth() / 46));
+    const candidates = [2, 5, 10, 15, 30, 60, 120, 300, 600];
+    let step = candidates.find((c) => span / c <= maxTicks) ?? 600;
+    if (span >= 180 && step < 60 && this.hostWidth() >= 600) {
+      step = 60;
+    }
     const result: Array<{ time: number; pct: number; label: string }> = [];
-    for (let i = 0; i < count; i++) {
-      const t = (dur * i) / count;
-      result.push({ time: t, pct: (i / count) * 100, label: this.fmt(t) });
+    for (let t = 0; t < span; t += step) {
+      const pct = (t / span) * 100;
+      if (pct > 95) break;
+      result.push({ time: t, pct, label: this.fmt(t) });
     }
     return result;
   }
@@ -119,7 +161,8 @@ export class TapeComponent implements AfterViewInit {
     const el = event.currentTarget as HTMLElement;
     const rect = el.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    this.seekRequested.emit(ratio * dur);
+    const target = Math.min(dur, ratio * this.spanSeconds());
+    this.seekRequested.emit(target);
   }
 
   private scheduleDraw(): void {
@@ -145,28 +188,25 @@ export class TapeComponent implements AfterViewInit {
       (i) => styles.getPropertyValue(`--spk${i}`).trim() || '#2b59c3',
     );
     const dur = this.duration();
+    const span = this.spanSeconds();
     const turns = this.turns();
     const peaks = this.peaks();
     const mid = height / 2;
 
-    // Baseline
-    ctx.strokeStyle = styles.getPropertyValue('--rule').trim() || '#d9dce1';
-    ctx.beginPath();
-    ctx.moveTo(0, mid);
-    ctx.lineTo(width, mid);
-    ctx.stroke();
-
     if (!peaks || peaks.length === 0 || !dur || dur <= 0) return;
 
     const defaultColor = styles.getPropertyValue('--graphite').trim() || '#5f6670';
-    const bins = peaks.length;
-    ctx.lineWidth = Math.max(1.5, width / bins - 0.5);
-    for (let i = 0; i < bins; i++) {
-      const t = (i / bins) * dur;
+    const maxDrawWidth = Math.min(width, (dur / span) * width);
+    const barCount = Math.max(20, Math.round(maxDrawWidth / 4));
+    ctx.lineWidth = 2;
+    for (let i = 0; i < barCount; i++) {
+      const ratio = (i + 0.5) / barCount;
+      const t = ratio * dur;
+      const peakIdx = Math.min(peaks.length - 1, Math.floor(ratio * peaks.length));
       const turn = turns.find((tr) => t >= tr.start && t <= tr.end);
       ctx.strokeStyle = turn ? spkColors[turn.speaker % spkColors.length] : defaultColor;
-      const x = (i / bins) * width;
-      const barH = Math.max(1.5, peaks[i] * (height * 0.44));
+      const x = (t / span) * width;
+      const barH = Math.max(1, peaks[peakIdx] * 27);
       ctx.beginPath();
       ctx.moveTo(x, mid - barH);
       ctx.lineTo(x, mid + barH);

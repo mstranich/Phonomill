@@ -1,12 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { EngineClient } from '../services/engine-client.service';
 import { PackageClient } from '../services/package-client.service';
+import { SpeechSessionService } from '../services/speech-session.service';
 
 @Component({
   selector: 'app-status-bar',
   standalone: true,
-  imports: [RouterLink],
   template: `
     <footer class="status" aria-label="Status">
       @if (engine.offline()) {
@@ -15,62 +14,87 @@ import { PackageClient } from '../services/package-client.service';
         >
       } @else if (downloadingLabel(); as dl) {
         <span><i class="dot" style="--c: var(--tape)"></i>{{ dl }}</span>
+      } @else if (!anyModelInstalled()) {
+        <span><i class="dot"></i>No speech model installed</span>
       } @else {
-        <a class="status-link" routerLink="/settings">
-          <i class="dot" [style.--c]="dotColor()"></i>
-          <b>{{ modelShort() }}</b>
-          <span class="quiet">{{ modelSuffix() }}</span>
-        </a>
-        <span class="popover-host wide" [class.show]="popoverOpen()">
-          <button type="button" [attr.aria-expanded]="popoverOpen()" (click)="togglePopover()">
-            {{ ramLabel() }}
-          </button>
-          <div class="tip">
-            <div>
+        <button type="button" data-model-dialog (click)="engine.openModelDialog()">
+          <i class="dot" [style.--c]="dotColor()"></i><b>{{ modelShort() }}</b
+          >{{ ' ' + modelSuffix() }}
+        </button>
+
+        @if (engine.engine()?.loaded) {
+          <span class="popover-host" [class.show]="ramOpen()">
+            <button type="button" [attr.aria-expanded]="ramOpen()" (click)="toggleRam()">
+              {{ ramLabel() }}
+            </button>
+            <div class="tip">
+              <b>Memory</b>
               <span
-                ><b>Worker</b><i>{{ workerLabel() }}</i></span
+                >Speech worker <i>{{ workerRam() }}</i></span
               >
-            </div>
-            <div>
               <span
-                ><b>Active jobs</b><i>{{ engine.engine()?.jobs ?? 0 }}</i></span
+                >Server <i>{{ serverRam() }}</i></span
               >
-            </div>
-            <div>
-              <span
-                ><b>Server RAM</b><i>{{ serverRam() }}</i></span
-              >
-            </div>
-            <div>
-              <span
-                ><b>Worker RAM</b><i>{{ workerRam() }}</i></span
-              >
-            </div>
-            @if (hasGpu()) {
-              <div>
+              @if (hasGpu()) {
                 <span
-                  ><b>VRAM</b><i>{{ vramLabel() }}</i></span
+                  >GPU, all programs <i>{{ gpuTotalRam() }}</i></span
                 >
+              }
+              <div class="row tip-actions">
+                <button type="button" class="btn" (click)="openModel()">Change</button>
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="!engine.engine()?.loaded || engine.busy()"
+                  (click)="unload()"
+                >
+                  Unload
+                </button>
               </div>
-            }
-            <div class="row tip-actions">
-              <button
-                type="button"
-                class="btn"
-                [disabled]="!engine.engine()?.loaded || engine.busy()"
-                (click)="unload()"
-              >
-                Unload
-              </button>
             </div>
-          </div>
-        </span>
-        @if (hasGpu()) {
-          <span class="wide">{{ vramLabel() }}</span>
+          </span>
+        } @else {
+          <span class="wide">{{ ramLabel() }}</span>
         }
-        <span class="wide">{{ busyLabel() }}</span>
+
+        <span class="wide">{{ vramLabel() }}</span>
+
+        @if (speedInfo(); as sp) {
+          <span class="popover-host wide" [class.show]="speedOpen()">
+            <button type="button" [attr.aria-expanded]="speedOpen()" (click)="toggleSpeed()">
+              <b>{{ sp.headline }}</b>
+            </button>
+            <div class="tip">
+              <b>{{ sp.summary }}</b>
+              <span
+                >Sound features <i>{{ sp.features }}</i></span
+              >
+              <span
+                >Encoder <i>{{ sp.encoder }}</i></span
+              >
+              <span
+                >Decoder <i>{{ sp.decoder }}</i></span
+              >
+              <span
+                >Word timings <i>{{ sp.align }}</i></span
+              >
+              @if (sp.tokens > 0) {
+                <span
+                  >Tokens <i>{{ sp.tokens }}</i></span
+                >
+              }
+            </div>
+          </span>
+        }
+
+        @if (engine.engine()?.loaded) {
+          <span class="wide">{{ busyLabel() }}</span>
+        }
       }
       <span class="fill"></span>
+      @if (rightText(); as rt) {
+        <span class="quiet wide">{{ rt }}</span>
+      }
     </footer>
   `,
   styles: `
@@ -84,7 +108,6 @@ import { PackageClient } from '../services/package-client.service';
       gap: 4px;
       font-size: 13px;
     }
-    .status-link,
     .status button {
       position: relative;
       min-height: 34px;
@@ -92,17 +115,15 @@ import { PackageClient } from '../services/package-client.service';
       background: none;
       padding: 4px 8px;
       white-space: nowrap;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
       color: var(--ink);
-      text-decoration: none;
     }
-    .status-link:hover,
     .status button:hover {
       background: var(--tape-soft);
     }
-    .status > span {
+    .status button:focus-visible {
+      outline-offset: -2px;
+    }
+    .status > span:not(.popover-host):not(.fill) {
       padding: 0 8px;
     }
     .dot {
@@ -110,8 +131,13 @@ import { PackageClient } from '../services/package-client.service';
       width: 9px;
       height: 9px;
       border-radius: 50%;
-      margin-right: 4px;
+      margin-right: 8px;
       background: var(--c, var(--graphite));
+    }
+    .popover-host {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
     }
     .tip {
       position: absolute;
@@ -119,9 +145,8 @@ import { PackageClient } from '../services/package-client.service';
       bottom: calc(100% + 6px);
       z-index: 5;
       width: max-content;
-      min-width: 240px;
-      max-width: 300px;
-      padding: 12px 14px;
+      max-width: 280px;
+      padding: 10px 14px;
       text-align: left;
       white-space: normal;
       line-height: 1.6;
@@ -132,13 +157,13 @@ import { PackageClient } from '../services/package-client.service';
       box-shadow: var(--shadow);
       visibility: hidden;
     }
-    .popover-host {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-    }
-    .popover-host.show > .tip {
+    .popover-host.show > .tip,
+    .popover-host:hover > .tip,
+    .popover-host:focus-within > .tip {
       visibility: visible;
+    }
+    .tip > b {
+      display: block;
     }
     .tip span {
       display: flex;
@@ -149,12 +174,20 @@ import { PackageClient } from '../services/package-client.service';
       font-style: normal;
     }
     .tip-actions {
-      margin-top: 10px;
+      margin-top: 8px;
       justify-content: flex-end;
+    }
+    .tip-actions .btn {
+      min-height: 30px;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      background: var(--card);
+      padding: 4px 10px;
     }
     @media (max-width: 860px) {
       .status {
         padding: 0 8px;
+        overflow: hidden;
       }
       .status .wide {
         display: none;
@@ -165,16 +198,38 @@ import { PackageClient } from '../services/package-client.service';
 export class StatusBarComponent {
   protected readonly engine = inject(EngineClient);
   protected readonly packages = inject(PackageClient);
-  protected readonly popoverOpen = signal(false);
+  private readonly speech = inject(SpeechSessionService);
+  protected readonly ramOpen = signal(false);
+  protected readonly speedOpen = signal(false);
 
   protected readonly hasGpu = computed(() => Boolean(this.engine.usage()?.gpu));
 
+  protected readonly anyModelInstalled = computed(() => {
+    const inv = this.packages.inventory();
+    const keys = Object.keys(inv);
+    if (keys.length === 0) return true; // inventory still loading
+    return ['q4', 'large-q4'].some((k) => inv[k] && inv[k].size > 0 && inv[k].have >= inv[k].size);
+  });
+
   protected readonly downloadingLabel = computed(() => {
+    if (this.engine.engine()?.loaded) return null;
     const entries = Object.entries(this.packages.progress()).filter(([, v]) => v != null);
     if (!entries.length) return null;
     const [key, prog] = entries[0];
     const pct = prog && prog.total ? Math.round((prog.got / prog.total) * 100) : 0;
-    return `Downloading ${key}, ${pct}%`;
+    const name = key === 'q4' ? 'Nano' : key === 'large-q4' ? '2B' : key;
+    return `Downloading ${name}, ${pct}%`;
+  });
+
+  protected readonly rightText = computed(() => {
+    const entries = Object.entries(this.packages.progress()).filter(([, v]) => v != null);
+    if (entries.length > 0 && this.engine.engine()?.loaded) {
+      const [key, prog] = entries[0];
+      const pct = prog && prog.total ? Math.round((prog.got / prog.total) * 100) : 0;
+      const name = key === 'q4' ? 'Nano' : key === 'large-q4' ? '2B' : key;
+      return `Downloading ${name}, ${pct}%`;
+    }
+    return this.engine.rightNotice();
   });
 
   protected readonly dotColor = computed(() => {
@@ -186,55 +241,94 @@ export class StatusBarComponent {
 
   protected readonly modelShort = computed(() => {
     const st = this.engine.engine();
-    if (st?.loaded?.model) return st.loaded.model;
-    return st?.selected?.model ?? 'Nano';
+    const key = st?.loaded?.model ?? st?.selected?.model;
+    if (key === 'q4') return 'Nano';
+    if (key === 'large-q4') return 'Cohere Transcribe 2B';
+    return key ?? 'Nano';
   });
 
   protected readonly modelSuffix = computed(() => {
     const st = this.engine.engine();
-    if (!st) return 'checking…';
+    if (!st) return 'on the CPU, loads on next use';
     if (st.unloading) return 'unloading…';
     if (st.loading) return 'loading…';
-    if (st.loaded) return `on the ${(st.loaded.device ?? 'cpu').toUpperCase()}`;
-    return 'loads on next use';
-  });
-
-  protected readonly workerLabel = computed(() => {
-    const st = this.engine.engine();
-    if (!st?.pid) return 'Stopped';
-    return st.loaded ? `Running (PID ${st.pid})` : `Starting (PID ${st.pid})`;
+    if (st.loaded) {
+      const dev = (st.loaded.device ?? 'cpu').toUpperCase() === 'CUDA' ? 'GPU' : 'CPU';
+      return `on the ${dev}`;
+    }
+    const selGpu = Boolean(st.selected?.gpu ?? st.selected?.device === 'cuda');
+    return `on the ${selGpu ? 'GPU' : 'CPU'}, loads on next use`;
   });
 
   protected readonly serverRam = computed(() => this.fmtBytes(this.engine.usage()?.rss));
   protected readonly workerRam = computed(() => this.fmtBytes(this.engine.engine()?.rss));
+  protected readonly gpuTotalRam = computed(() => this.fmtBytes(this.engine.usage()?.gpuBytes));
 
   protected readonly ramLabel = computed(() => {
-    const total = (this.engine.usage()?.rss ?? 0) + (this.engine.engine()?.rss ?? 0);
-    return total > 0 ? `RAM ${this.fmtBytes(total)}` : 'RAM 0 MB';
+    const st = this.engine.engine();
+    if (!st?.loaded) return 'RAM 0 MB';
+    const worker = st.rss ?? 0;
+    return worker > 0 ? `RAM ${this.fmtBytes(worker)}` : 'RAM 0 MB';
   });
 
   protected readonly vramLabel = computed(() => {
-    const v = this.engine.engine()?.vram;
+    const st = this.engine.engine();
+    if (!st?.loaded) return 'VRAM 0 MB';
+    const v = st.vram;
     return v != null ? `VRAM ${this.fmtBytes(v)}` : 'VRAM 0 MB';
+  });
+
+  protected readonly speedInfo = computed(() => {
+    const t = this.engine.lastTiming();
+    if (!t || (t.wallSec <= 0 && !t.liveUpdateSec)) return null;
+    if (t.liveUpdateSec && !this.speech.recording()) return null;
+    const headline = t.liveUpdateSec
+      ? `${t.liveUpdateSec.toFixed(1)} s per update`
+      : `${Math.max(0.1, t.audioSec / t.wallSec).toFixed(t.audioSec / t.wallSec >= 10 ? 0 : 1)}× real time`;
+    const durLabel =
+      t.audioSec >= 60 ? `${(t.audioSec / 60).toFixed(1)} min` : `${t.audioSec.toFixed(0)} s`;
+    const summary = `${durLabel} in ${t.wallSec.toFixed(t.wallSec >= 10 ? 0 : 1)} s`;
+    return {
+      headline,
+      summary,
+      features: `${(t.featuresMs / 1000).toFixed(1)} s`,
+      encoder: `${(t.encoderMs / 1000).toFixed(1)} s`,
+      decoder: `${(t.decoderMs / 1000).toFixed(1)} s`,
+      align: `${(t.alignMs / 1000).toFixed(1)} s`,
+      tokens: t.tokens,
+    };
   });
 
   protected readonly busyLabel = computed(() => {
     const b = this.engine.usage()?.modelBusy;
-    return b != null ? `Activity ${Math.round(b * 100)}%` : 'Activity —';
+    const dev =
+      (this.engine.engine()?.loaded?.device ?? 'cpu').toUpperCase() === 'CUDA' ? 'GPU' : 'CPU';
+    return b != null ? `${dev} ${Math.round(b * 100)}%` : `${dev} 0%`;
   });
 
-  protected togglePopover(): void {
-    this.popoverOpen.update((v) => !v);
+  protected toggleRam(): void {
+    this.speedOpen.set(false);
+    this.ramOpen.update((v) => !v);
+  }
+
+  protected toggleSpeed(): void {
+    this.ramOpen.set(false);
+    this.speedOpen.update((v) => !v);
+  }
+
+  protected openModel(): void {
+    this.ramOpen.set(false);
+    this.engine.openModelDialog();
   }
 
   protected async unload(): Promise<void> {
     await this.engine.unload();
-    this.popoverOpen.set(false);
+    this.ramOpen.set(false);
   }
 
   private fmtBytes(bytes: number | null | undefined): string {
     if (bytes == null || bytes < 0) return '—';
-    if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
-    return `${(bytes / 1e6).toFixed(0)} MB`;
+    if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+    return `${Math.round(bytes / 1e6)} MB`;
   }
 }

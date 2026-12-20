@@ -6,7 +6,9 @@ Earforge is a local speech transcription and video subtitling tool under develop
 
 ## Current features
 
-The Earshot-based WebUI connects to a local server. Transcribe files, microphone input or tab audio, follow words during playback, label speakers, translate transcripts and export text or subtitles.
+The server has two WebUIs. The Angular one opens at `/` and needs a [build](frontend/README.md). The original one, based on Earshot, remains at `/legacy/` until the [migration](specs/007-angular-webui/README.md) reaches parity.
+
+Transcribe files, microphone input or tab audio, follow words during playback, label speakers, translate transcripts and export text or subtitles.
 
 ## Run on Windows
 
@@ -22,7 +24,7 @@ The launcher opens the browser and prints the URL. It selects the first free por
 .\serve.ps1 --port 8001 --no-open
 ```
 
-Select **Change**, choose Nano or Transcribe 2.0 (2B), select CPU or GPU, then press **Load**. CUDA supports CPU or GPU decoding and FP16 or FP32 encoding. **Unload** releases the speech worker and keeps the current file, transcript and installed models. The next transcription loads the worker on demand. The default idle timeout is 600 seconds. Set it to 0 to disable automatic unloading. **Measurements** shows timings, engine activity, Python memory and total VRAM usage across the GPU. **On this device** manages installed models and browser data.
+In the original WebUI, select **Change**, choose Nano or Transcribe 2.0 (2B), select CPU or GPU, then press **Load**. CUDA supports CPU or GPU decoding and FP16 or FP32 encoding. **Unload** releases the speech worker and keeps the current file, transcript and installed models. The next transcription loads the worker on demand. The default idle timeout is 600 seconds. Set it to 0 to disable automatic unloading. **Measurements** shows timings, engine activity, Python memory and total VRAM usage across the GPU. **On this device** manages installed models and browser data.
 
 ## Set up a new installation
 
@@ -93,7 +95,7 @@ Read and send concurrently. Silence or a forced quiet cut commits a turn. The se
 
 ## Architecture
 
-- `serve.py` starts FastAPI and exposes the CLI. `earforge/app.py` serves only the WebUI, public assets and API. Models, Python sources and the repository remain private.
+- `serve.py` starts FastAPI and exposes the CLI. `earforge/app.py` serves only the WebUIs, public assets and API. Models, Python sources and the repository remain private.
 - The WebUI uses the public WebSocket API for files, microphone and tab audio. The browser keeps capture, resampling, local playback, file scheduling, saved segments and rendering. It sends PCM without uploading a second copy of the video. The legacy `/api/speech` route remains available.
 - `earforge/streaming.py` handles live voice activity, turn boundaries, partial revisions and final timestamps. File HTTP and WebSocket requests share inference and the retry policy in `earforge/transcriptions.py`.
 - `earforge/runtime.py` owns the speech process. The WebUI reads `GET /api/engine` and sends `POST /api/load` (for example `{"model":"q4","gpu":false,"idleSeconds":600}`) or `POST /api/unload` with `X-Earforge: 1`. Status distinguishes the selected settings from the loaded worker and reports its PID, RSS and VRAM in bytes when available. A busy worker defers unloading until all reservations finish. Explicit Load returns 409 during active jobs.

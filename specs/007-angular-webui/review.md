@@ -300,6 +300,8 @@ The waveform inside each Tracks clip needs new code. Subtitle timing belongs to 
 
 ## Conditions for the cutover
 
+Angular moved to `/` on 2026-12-19, before parity, by product decision. The original WebUI stays at `/legacy/`. These conditions now apply to retiring it.
+
 - All blocking findings are fixed and covered by tests.
 - The [component and regression map](../../docs/design/frontend.md#application-boundaries-for-007) passes in the Angular version.
 - `ng test`, `pytest` and an Angular version of `tests/browser.py` pass.

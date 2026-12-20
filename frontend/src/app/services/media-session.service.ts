@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import { buildCues, formatSrt } from '../utils/cues';
+import { EngineClient } from './engine-client.service';
 import { SessionStore } from './session-store.service';
 
 export type VideoMode = 'inline' | 'pip' | 'hidden';
@@ -38,6 +39,7 @@ export interface SavedSegmentInput {
 @Injectable({ providedIn: 'root' })
 export class MediaSessionService {
   private readonly store = inject(SessionStore);
+  private readonly engine = inject(EngineClient);
 
   readonly documentId = signal(0);
   readonly activeKey = signal<string | null>(null);
@@ -53,6 +55,11 @@ export class MediaSessionService {
   readonly currentTime = signal(0);
   readonly duration = signal(0);
   readonly playbackRate = signal(1);
+  readonly skipPauses = signal(false);
+  readonly language = signal<string>('auto');
+  readonly style = signal<'verbatim' | 'clean'>('verbatim');
+  readonly speakersEnabled = signal<boolean>(true);
+  readonly pendingLiveDecision = signal<boolean>(false);
   readonly videoMode = signal<VideoMode>('inline');
 
   readonly words = signal<TranscriptWord[]>([]);
@@ -119,12 +126,15 @@ export class MediaSessionService {
   openLocalFile(file: File): void {
     this.stopAudioElement();
     this.releaseObjectUrl();
+    this.engine.rightNotice.set('');
+    this.engine.lastTiming.set(null);
     const url = URL.createObjectURL(file);
     const video = file.type.startsWith('video/') || /\.(mp4|webm|mkv|mov|m4v)$/i.test(file.name);
     this.documentId.update((n) => n + 1);
     const docId = this.documentId();
     this.activeKey.set(null);
     this.isPartial.set(false);
+    this.pendingLiveDecision.set(false);
     this.mode.set('file');
     this.mediaName.set(file.name);
     this.file.set(file);
@@ -173,13 +183,18 @@ export class MediaSessionService {
     peaks?: number[],
     complete = true,
     completedBlocks?: CompletedBlock[],
+    durationSec?: number,
+    undecidedLive = false,
   ): void {
     this.stopAudioElement();
     this.releaseObjectUrl();
+    this.engine.rightNotice.set('');
+    this.engine.lastTiming.set(null);
     this.documentId.update((n) => n + 1);
     this.activeKey.set(key);
     this.isPartial.set(!complete);
-    this.mode.set('saved');
+    this.pendingLiveDecision.set(undecidedLive);
+    this.mode.set(undecidedLive ? 'live' : 'saved');
     this.mediaName.set(title);
     this.file.set(null);
     this.isVideo.set(false);
@@ -188,9 +203,9 @@ export class MediaSessionService {
     this.currentTime.set(0);
     this.words.set(words.map((w, i) => ({ ...w, id: i })));
     this.completedBlocks.set(completedBlocks ? [...completedBlocks] : []);
-    this.speakers.set(speakers.length > 0 ? [...speakers] : ['Speaker 1', 'Speaker 2']);
+    this.speakers.set(speakers.length > 0 ? [...speakers] : ['Speaker 1']);
     const maxEnd = words.reduce((m, w) => Math.max(m, w.end), 0);
-    this.duration.set(maxEnd);
+    this.duration.set(durationSec && durationSec > maxEnd ? durationSec : maxEnd);
     if (audioBlob) {
       const url = URL.createObjectURL(audioBlob);
       this.objectUrl.set(url);
@@ -200,13 +215,20 @@ export class MediaSessionService {
     }
   }
 
-  openLiveSession(label = 'Live recording'): void {
+  openLiveSession(label?: string): void {
+    const defaultLabel =
+      label ??
+      `Recording ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
     this.stopAudioElement();
     this.releaseObjectUrl();
+    this.engine.rightNotice.set('');
+    this.engine.lastTiming.set(null);
     this.documentId.update((n) => n + 1);
     this.activeKey.set(null);
+    this.isPartial.set(false);
+    this.pendingLiveDecision.set(false);
     this.mode.set('live');
-    this.mediaName.set(label);
+    this.mediaName.set(defaultLabel);
     this.file.set(null);
     this.isVideo.set(false);
     this.waveformPeaks.set(null);
@@ -214,7 +236,19 @@ export class MediaSessionService {
     this.currentTime.set(0);
     this.duration.set(0);
     this.words.set([]);
-    this.speakers.set(['Speaker 1', 'Speaker 2']);
+    this.completedBlocks.set([]);
+    this.speakers.set(['Speaker 1']);
+  }
+
+  ensureSpeakerCount(count: number): void {
+    if (count <= this.speakers().length) return;
+    this.speakers.update((cur) => {
+      const next = [...cur];
+      while (next.length < count) {
+        next.push(`Speaker ${next.length + 1}`);
+      }
+      return next;
+    });
   }
 
   attachRecordedAudio(wavBlob: Blob, pcm: Float32Array): void {
@@ -360,6 +394,66 @@ export class MediaSessionService {
     this.seek$.next(clamped);
   }
 
+  openRemoteAudio(title: string, url: string): void {
+    this.stopAudioElement();
+    this.releaseObjectUrl();
+    this.documentId.update((n) => n + 1);
+    this.activeKey.set(null);
+    this.isPartial.set(false);
+    this.mode.set('saved');
+    this.mediaName.set(title);
+    this.file.set(null);
+    this.objectUrl.set(url);
+    this.isVideo.set(false);
+    this.waveformPeaks.set(null);
+    this.playing.set(false);
+    this.currentTime.set(0);
+    this.duration.set(0);
+    this.words.set([]);
+    this.completedBlocks.set([]);
+    this.speakers.set(['Speaker 1', 'Speaker 2']);
+    this.attachAudioElement(url);
+  }
+
+  nextNonSilentTime(t: number): number | null {
+    if (!this.skipPauses()) return null;
+    const list = this.words();
+    if (!list.length) return null;
+    for (let i = 0; i < list.length - 1; i++) {
+      const gapStart = list[i].end + 0.15;
+      const gapEnd = list[i + 1].start - 0.1;
+      if (gapEnd - gapStart > 0.8 && t >= gapStart && t < gapEnd) {
+        return gapEnd;
+      }
+    }
+    return null;
+  }
+
+  addSpeaker(): number {
+    let newIndex = 0;
+    this.speakers.update((list) => {
+      newIndex = list.length;
+      return [...list, `Speaker ${list.length + 1}`];
+    });
+    const key = this.activeKey();
+    if (key) {
+      void this.store.updateSpeakers(key, this.words(), this.speakers());
+    }
+    return newIndex;
+  }
+
+  assignWordRangeSpeaker(startId: number, endId: number, speakerIndex: number): void {
+    const lo = Math.min(startId, endId);
+    const hi = Math.max(startId, endId);
+    this.words.update((list) =>
+      list.map((w) => (w.id >= lo && w.id <= hi ? { ...w, speaker: speakerIndex } : w)),
+    );
+    const key = this.activeKey();
+    if (key) {
+      void this.store.updateSpeakers(key, this.words(), this.speakers());
+    }
+  }
+
   renameSpeaker(index: number, name: string): void {
     const trimmed = name.trim();
     if (!trimmed) return;
@@ -416,7 +510,15 @@ export class MediaSessionService {
         this.duration.set(el.duration);
       }
     });
-    el.addEventListener('timeupdate', () => this.currentTime.set(el.currentTime));
+    el.addEventListener('timeupdate', () => {
+      const skipTo = this.nextNonSilentTime(el.currentTime);
+      if (skipTo !== null) {
+        el.currentTime = skipTo;
+        this.currentTime.set(skipTo);
+        return;
+      }
+      this.currentTime.set(el.currentTime);
+    });
     el.addEventListener('play', () => this.playing.set(true));
     el.addEventListener('pause', () => this.playing.set(false));
     el.addEventListener('ended', () => this.playing.set(false));

@@ -30,7 +30,7 @@ def run():
 
         page.route("**/*", offline)
         page.set_default_timeout(60000)
-        page.goto(BASE + "/?device=cpu&speakers=1")
+        page.goto(BASE + "/legacy/?device=cpu&speakers=1")
 
         def ready():
             page.wait_for_function(

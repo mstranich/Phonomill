@@ -1,49 +1,71 @@
 import { A11yModule } from '@angular/cdk/a11y';
-import { Component, OnInit, computed, inject } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { EngineClient } from '../services/engine-client.service';
 import { PackageClient } from '../services/package-client.service';
+import { SessionStore } from '../services/session-store.service';
+import { decodeAudio } from '../utils/decode';
+
+const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
   imports: [FormsModule, A11yModule],
   template: `
-    <section class="page">
+    <div class="page">
       <h1>Settings</h1>
 
       <section class="card">
-        <div class="pad row">
-          <h2 class="fill">Speech model</h2>
-          <button type="button" class="btn" (click)="packages.refresh()">Refresh</button>
-        </div>
+        <div class="pad"><h2>Speech model</h2></div>
         @if (packages.error()) {
           <div class="pad err" role="alert">{{ packages.error() }}</div>
         }
         @for (entry of packageRows(); track entry.key) {
           <div class="field">
             <div>
-              <b>{{ entry.key }}</b>
+              <b>{{ modelLabel(entry.key) }}</b>
               <small>
-                {{ formatMb(entry.have) }} / {{ formatMb(entry.size) }} MB on disk.
-                @if (isLoaded(entry.key)) {
-                  <span class="good"> Loaded on the {{ loadedDevice() }}</span>
-                } @else if (entry.installed) {
-                  Installed
+                @if (entry.key === 'voice') {
+                  @if (entry.installed) {
+                    {{ formatPackageSize(entry.size) }} on disk
+                  } @else {
+                    {{ formatPackageSize(entry.size) }}. Not installed
+                  }
                 } @else {
-                  Not installed
+                  @if (entry.installed) {
+                    {{ formatPackageSize(entry.size) }} on disk.
+                  } @else {
+                    {{ formatPackageSize(entry.size) }}.
+                  }
+                  @if (isLoaded(entry.key)) {
+                    <span class="good"> Loaded on the {{ loadedDevice() }}</span>
+                  } @else if (entry.installed) {
+                    Installed
+                  } @else {
+                    Not installed
+                  }
                 }
               </small>
               @if (entry.progress) {
-                <div class="bar" style="margin-top: 6px; max-width: 260px;">
+                <div class="bar" style="margin-top: 6px; max-width: 260px">
                   <i [style.width.%]="percent(entry.progress.got, entry.progress.total)"></i>
                 </div>
               }
             </div>
             <span class="row">
-              @if (isLoaded(entry.key)) {
+              @if (entry.key !== 'voice' && isLoaded(entry.key)) {
                 <button type="button" class="btn" [disabled]="engine.busy()" (click)="unload()">
                   Unload
+                </button>
+              } @else if (entry.key !== 'voice' && entry.installed && !isLoaded(entry.key)) {
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="engine.busy()"
+                  (click)="loadSpecificModel(entry.key)"
+                >
+                  Load
                 </button>
               }
               @if (!entry.installed) {
@@ -75,57 +97,126 @@ import { PackageClient } from '../services/package-client.service';
         }
         <div class="field">
           <div>
-            <b>Model</b>
-            <small>Select which installed model to load.</small>
-          </div>
-          <select [(ngModel)]="draftModel" name="model">
-            <option value="q4">Nano (q4)</option>
-            <option value="large-q4">Cohere Transcribe 2B (large-q4)</option>
-          </select>
-        </div>
-        <div class="field">
-          <div>
             <b>Run on</b>
             <small>
               @if (hasGpu()) {
-                NVIDIA GPU detected: {{ engine.usage()?.gpu }}. The CPU leaves it free for other
-                programs.
+                NVIDIA GPU detected. The CPU leaves it free for other programs.
               } @else {
-                No CUDA GPU detected; CPU only.
+                No NVIDIA GPU detected. Runs on the CPU.
               }
             </small>
           </div>
-          <select [(ngModel)]="draftDevice" name="device">
+          <select
+            aria-label="Run on"
+            [(ngModel)]="draftDevice"
+            (ngModelChange)="onDeviceOrIdleChange()"
+            name="device"
+          >
             <option value="cpu">CPU</option>
             @if (hasGpu()) {
               <option value="cuda">GPU</option>
             }
           </select>
         </div>
+        @if (draftDevice === 'cuda' && hasGpu()) {
+          <div class="field">
+            <div>
+              <b>Encoder precision</b>
+              <small>Half (fp16) uses less VRAM and is faster on most GPUs.</small>
+            </div>
+            <select
+              aria-label="Encoder precision"
+              [(ngModel)]="draftHalf"
+              (ngModelChange)="onDeviceOrIdleChange()"
+              name="half"
+            >
+              <option [ngValue]="true">Half (fp16)</option>
+              <option [ngValue]="false">Full (fp32)</option>
+            </select>
+          </div>
+          <div class="field">
+            <div>
+              <b>Decoder</b>
+              <small>Run the decoder on GPU or keep it on CPU to save VRAM.</small>
+            </div>
+            <select
+              aria-label="Decoder"
+              [(ngModel)]="draftDecoderGpu"
+              (ngModelChange)="onDeviceOrIdleChange()"
+              name="decoderGpu"
+            >
+              <option [ngValue]="true">GPU</option>
+              <option [ngValue]="false">CPU</option>
+            </select>
+          </div>
+        }
+        <div class="field">
+          <div>
+            <b>Threads</b>
+            <small>Fixed at 4 for now.</small>
+          </div>
+          <input type="number" aria-label="Threads" value="4" min="1" disabled />
+        </div>
         <div class="field">
           <div>
             <b>Unload when idle</b>
             <small>Frees memory and keeps the files.</small>
           </div>
-          <select [(ngModel)]="draftIdle" name="idleSeconds">
+          <select
+            [(ngModel)]="draftIdle"
+            (ngModelChange)="onDeviceOrIdleChange()"
+            name="idleSeconds"
+            aria-label="Unload when idle"
+          >
             <option [ngValue]="600">After 10 minutes</option>
-            <option [ngValue]="300">After 5 minutes</option>
             <option [ngValue]="1">Immediately</option>
             <option [ngValue]="0">Never</option>
+            @if (draftIdle !== 600 && draftIdle !== 1 && draftIdle !== 0) {
+              <option [ngValue]="draftIdle">After {{ draftIdle }} s</option>
+            }
           </select>
         </div>
-        <div class="pad row" style="border-top: 1px solid var(--rule); justify-content: flex-end;">
+      </section>
+
+      <section class="card">
+        <div class="pad"><h2>Files</h2></div>
+        <div class="field">
+          <div>
+            <b>Recordings</b>
+            <small>
+              Stored in this browser ({{ store.transcripts().length }} items, {{ storageMb() }} MB).
+            </small>
+          </div>
           <button
             type="button"
             class="btn"
-            [disabled]="!engine.engine()?.loaded || engine.busy()"
-            (click)="unload()"
+            [disabled]="store.transcripts().length === 0"
+            (click)="clearStorage()"
           >
-            Unload
+            Clear
           </button>
-          <button type="button" class="btn primary" [disabled]="engine.busy()" (click)="load()">
-            {{ engine.busy() ? 'Working…' : 'Apply and load' }}
-          </button>
+        </div>
+        <div class="field">
+          <div>
+            <b>Authorized folders</b>
+            <small>The browser can open and save only inside them. Not available yet.</small>
+          </div>
+          <button type="button" class="btn" disabled>Manage</button>
+        </div>
+        <div class="field">
+          <div>
+            <b>Downloads</b>
+            <small>Ask before downloading a model or language.</small>
+          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            class="switch"
+            aria-label="Ask before downloading"
+            [ngModel]="askDownload()"
+            (ngModelChange)="setAskDownload($event)"
+            name="askDownload"
+          />
         </div>
       </section>
 
@@ -134,9 +225,17 @@ import { PackageClient } from '../services/package-client.service';
         <div class="field">
           <div>
             <b>Measure this computer</b>
-            <small>Transcribes a 25 s clip three times and compares CPU and GPU.</small>
+            <small>
+              @if (benchResult()) {
+                {{ benchResult() }}
+              } @else {
+                Transcribes a 25 s clip three times and compares CPU and GPU.
+              }
+            </small>
           </div>
-          <button type="button" class="btn" disabled>Coming soon</button>
+          <button type="button" class="btn" [disabled]="benchRunning()" (click)="runBenchmark()">
+            {{ benchRunning() ? 'Running…' : 'Run benchmark' }}
+          </button>
         </div>
       </section>
 
@@ -145,58 +244,108 @@ import { PackageClient } from '../services/package-client.service';
         <div class="field">
           <div>
             <b>Licenses and credits</b>
-            <small
-              >Cohere Transcribe 2, WeSpeaker, Firefox Translations, Bergamot and Earshot.</small
-            >
+            <small>
+              Cohere Transcribe 2, WeSpeaker, Firefox Translations, Bergamot and Earshot.
+            </small>
           </div>
-          <span class="quiet">Local</span>
+          <button type="button" class="btn" (click)="creditsOpen.set(!creditsOpen())">
+            {{ creditsOpen() ? 'Hide' : 'View' }}
+          </button>
         </div>
+        @if (creditsOpen()) {
+          <div class="pad" style="border-top: 1px solid var(--rule)">
+            <small>
+              Speech recognition uses Cohere Transcribe 2 ONNX models. Speaker embeddings use
+              WeSpeaker ResNet34. Offline machine translation uses Bergamot and Firefox Translations
+              language models. Interface typography uses Recursive (SIL OFL 1.1).
+            </small>
+          </div>
+        }
       </section>
-    </section>
+    </div>
   `,
 })
 export class SettingsComponent implements OnInit {
   protected readonly engine = inject(EngineClient);
   protected readonly packages = inject(PackageClient);
+  protected readonly store = inject(SessionStore);
 
   protected draftModel = 'q4';
   protected draftDevice = 'cpu';
+  protected draftHalf = true;
+  protected draftDecoderGpu = true;
   protected draftIdle = 600;
 
+  protected readonly askDownload = signal(this.readAskDownload());
+  protected readonly benchRunning = signal(false);
+  protected readonly benchResult = signal<string | null>(null);
+  protected readonly creditsOpen = signal(false);
+
   protected readonly hasGpu = computed(() => Boolean(this.engine.usage()?.gpu));
+
+  protected readonly storageMb = computed(() => {
+    const bytes = this.store.transcripts().reduce((sum, t) => sum + (t.audioBytes ?? 0), 0);
+    return (bytes / 1e6).toFixed(1);
+  });
 
   protected readonly packageRows = computed(() => {
     const inv = this.packages.inventory();
     const prog = this.packages.progress();
-    return Object.entries(inv)
-      .filter(([key]) => key === 'q4' || key === 'large-q4')
-      .map(([key, info]) => ({
-        key,
-        have: info.have,
-        size: info.size,
-        installed: info.size > 0 && info.have >= info.size,
-        progress: prog[key] ?? null,
-      }));
+    const order = ['q4', 'large-q4', 'voice'];
+    return order
+      .filter((key) => Boolean(inv[key]))
+      .map((key) => {
+        const info = inv[key];
+        return {
+          key,
+          have: info.have,
+          size: info.size,
+          installed: info.size > 0 && info.have >= info.size,
+          progress: prog[key] ?? null,
+        };
+      });
   });
 
   protected isLoaded(key: string): boolean {
     return this.engine.engine()?.loaded?.model === key;
   }
 
+  protected modelLabel(key: string): string {
+    if (key === 'q4') return 'Nano';
+    if (key === 'large-q4') return 'Cohere Transcribe 2B';
+    if (key === 'voice') return 'Speaker voices';
+    return key;
+  }
+
   protected loadedDevice(): string {
-    return (this.engine.engine()?.loaded?.device ?? 'cpu').toUpperCase();
+    const dev = (this.engine.engine()?.loaded?.device ?? 'cpu').toUpperCase();
+    return dev === 'CUDA' ? 'GPU' : dev;
   }
 
   async ngOnInit(): Promise<void> {
-    await Promise.all([this.engine.refresh(), this.packages.refresh()]);
+    await Promise.all([this.engine.refresh(), this.packages.refresh(), this.store.refresh()]);
     const st = this.engine.engine();
-    if (st?.selected?.model) this.draftModel = st.selected.model;
-    if (st?.selected?.gpu != null) {
-      this.draftDevice = st.selected.gpu ? 'cuda' : 'cpu';
-    } else if (st?.selected?.device) {
-      this.draftDevice = st.selected.device;
+    const src = st?.loaded ?? st?.selected;
+    if (src?.model) this.draftModel = src.model;
+    if (src?.gpu != null) {
+      this.draftDevice = src.gpu ? 'cuda' : 'cpu';
+    } else if (src?.device) {
+      this.draftDevice = src.device;
     }
+    if (src?.half != null) this.draftHalf = Boolean(src.half);
+    if (src?.decoderGpu != null) this.draftDecoderGpu = Boolean(src.decoderGpu);
     if (st?.idleSeconds != null) this.draftIdle = st.idleSeconds;
+  }
+
+  protected async loadSpecificModel(key: string): Promise<void> {
+    this.draftModel = key;
+    await this.load();
+  }
+
+  protected onDeviceOrIdleChange(): void {
+    if (this.engine.engine()?.loaded || this.engine.engine()?.selected) {
+      void this.load();
+    }
   }
 
   protected async load(): Promise<void> {
@@ -204,9 +353,9 @@ export class SettingsComponent implements OnInit {
     await this.engine.load({
       model: this.draftModel,
       gpu: useGpu,
-      half: true,
-      decoderGpu: useGpu,
-      idleSeconds: Number(this.draftIdle) || 0,
+      half: useGpu ? this.draftHalf : false,
+      decoderGpu: useGpu ? this.draftDecoderGpu : false,
+      idleSeconds: Math.max(0, Number(this.draftIdle) || 0),
     });
   }
 
@@ -217,19 +366,109 @@ export class SettingsComponent implements OnInit {
   protected confirmRemove(key: string): void {
     if (
       typeof window !== 'undefined' &&
-      !window.confirm(`Remove model package "${key}" from disk?`)
+      !window.confirm(`Remove "${this.modelLabel(key)}" from disk?`)
     ) {
       return;
     }
     void this.packages.remove(key);
   }
 
-  protected formatMb(bytes: number): string {
-    return (bytes / 1e6).toFixed(1);
+  protected async clearStorage(): Promise<void> {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm('Delete all saved transcripts and recordings in this browser?')
+    ) {
+      return;
+    }
+    const keys = this.store.transcripts().map((t) => t.key);
+    for (const k of keys) {
+      await this.store.deleteTranscript(k);
+    }
+  }
+
+  protected setAskDownload(value: boolean): void {
+    this.askDownload.set(value);
+    try {
+      localStorage.setItem(ASK_DOWNLOAD_KEY, value ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }
+
+  protected async runBenchmark(): Promise<void> {
+    if (this.benchRunning()) return;
+    this.benchRunning.set(true);
+    this.benchResult.set(null);
+    const t0 = performance.now();
+    try {
+      const res = await fetch('/assets/bench.wav');
+      if (!res.ok) throw new Error(`Missing /assets/bench.wav (${res.status})`);
+      const blob = await res.blob();
+      const pcm = await decodeAudio(blob);
+      const audioSec = pcm.length / 16000;
+      const opts = this.engine.activeSpeechOptions();
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      await new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(`${proto}//${location.host}/v1/audio/transcriptions`);
+        ws.binaryType = 'arraybuffer';
+        ws.onopen = () => {
+          ws.send(
+            JSON.stringify({
+              type: 'start',
+              model: opts.model,
+              gpu: opts.gpu,
+              half: opts.half,
+              decoderGpu: opts.decoderGpu,
+              input: 'chunk',
+              mode: 'verbatim',
+              timestamps: true,
+            }),
+          );
+        };
+        ws.onmessage = (ev) => {
+          const msg = JSON.parse(String(ev.data)) as { type: string; message?: string };
+          if (msg.type === 'ready') {
+            ws.send(pcm.slice().buffer);
+          } else if (msg.type === 'final' || msg.type === 'done') {
+            ws.close();
+            resolve();
+          } else if (msg.type === 'error') {
+            ws.close();
+            reject(new Error(msg.message || 'Benchmark failed'));
+          }
+        };
+        ws.onerror = () => reject(new Error('WebSocket error'));
+      });
+      const elapsedSec = (performance.now() - t0) / 1000;
+      const rtf = elapsedSec > 0 ? audioSec / elapsedSec : 0;
+      const modelName = this.modelLabel(opts.model);
+      this.benchResult.set(
+        `${audioSec.toFixed(1)} s clip in ${elapsedSec.toFixed(2)} s (${rtf.toFixed(1)}× real time, ${modelName}${opts.gpu ? ' on GPU' : ' on CPU'}).`,
+      );
+    } catch (err) {
+      this.benchResult.set(err instanceof Error ? err.message : 'Benchmark failed');
+    } finally {
+      this.benchRunning.set(false);
+    }
+  }
+
+  protected formatPackageSize(bytes: number): string {
+    if (bytes >= 1e9) {
+      return `${(bytes / 1e9).toFixed(1)} GB`;
+    }
+    return `${Math.round(bytes / 1e6)} MB`;
   }
 
   protected percent(got: number, total: number): number {
     if (!total) return 0;
     return Math.min(100, Math.round((got / total) * 100));
+  }
+
+  private readAskDownload(): boolean {
+    try {
+      return localStorage.getItem(ASK_DOWNLOAD_KEY) !== '0';
+    } catch {
+      return true;
+    }
   }
 }

@@ -11,7 +11,13 @@ import numpy as np
 import psutil
 import pynvml as nv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -32,8 +38,9 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+app.mount("/assets", StaticFiles(directory=ROOT / "assets"))
 for directory in ["js", "assets"]:
-    app.mount("/" + directory, StaticFiles(directory=ROOT / directory))
+    app.mount("/legacy/" + directory, StaticFiles(directory=ROOT / directory))
 
 gpu = None
 if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
@@ -73,6 +80,10 @@ async def headers(req: Request, call_next):
     return res
 
 
+BUILD_MISSING = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Earforge</title>
+<h1>The WebUI has not been built</h1>
+<p>Run <code>npm ci</code> and <code>npm run build:browser</code> in <code>frontend</code>, then reload.</p>
+<p>The <a href="/legacy/">original WebUI</a> works without a build.</p></html>"""
 _ANGULAR_ROUTES = {"", "home", "editor", "online", "batch", "folders", "api", "settings"}
 
 
@@ -86,25 +97,31 @@ def _angular_dist_dir():
     return None
 
 
-@app.get("/")
-@app.get("/index.html")
-def index():
+# The original WebUI loads its scripts and samples from relative paths, so the final slash matters.
+@app.get("/legacy")
+def legacy_redirect(req: Request):
+    query = f"?{req.url.query}" if req.url.query else ""
+    return RedirectResponse("/legacy/" + query)
+
+
+@app.get("/legacy/")
+def legacy():
     return FileResponse(ROOT / "index.html")
 
 
-@app.get("/app")
-@app.get("/app/")
-@app.get("/app/{path:path}")
-def angular_app(path: str = ""):
+# One segment only: nested paths such as /api/engine keep their own routes and 404s.
+@app.get("/")
+@app.get("/{path}")
+def webui(path: str = ""):
     dist_dir = _angular_dist_dir()
-    if dist_dir is None:
-        raise HTTPException(404, "Angular browser build not found")
-    if path:
-        candidate = (dist_dir / path).resolve()
-        if candidate.is_relative_to(dist_dir.resolve()) and candidate.is_file():
-            return FileResponse(candidate)
-    if path.rstrip("/") in _ANGULAR_ROUTES:
+    if path in _ANGULAR_ROUTES:
+        if dist_dir is None:
+            return HTMLResponse(BUILD_MISSING, 503)
         return FileResponse(dist_dir / "index.html")
+    if dist_dir is not None:
+        candidate = (dist_dir / path).resolve()
+        if candidate.parent == dist_dir.resolve() and candidate.is_file():
+            return FileResponse(candidate)
     raise HTTPException(404)
 
 

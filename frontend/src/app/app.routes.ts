@@ -2,27 +2,19 @@ import { Routes } from '@angular/router';
 import { ComingSoonComponent } from './pages/coming-soon.component';
 import { EditorComponent } from './pages/editor.component';
 import { HomeComponent } from './pages/home.component';
+import { OnlineComponent } from './pages/online.component';
 import { SettingsComponent } from './pages/settings.component';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'home' },
   { path: 'home', component: HomeComponent },
   { path: 'editor', component: EditorComponent },
-  {
-    path: 'online',
-    component: ComingSoonComponent,
-    data: {
-      title: 'Online',
-      card: '017',
-      description: 'Podcasts, RSS, YouTube and Spotify links will be managed here.',
-    },
-  },
+  { path: 'online', component: OnlineComponent },
   {
     path: 'batch',
     component: ComingSoonComponent,
     data: {
       title: 'Batch',
-      card: '013',
       description: 'Recoverable transcription queue for files and folders.',
     },
   },
@@ -31,7 +23,6 @@ export const routes: Routes = [
     component: ComingSoonComponent,
     data: {
       title: 'Watch folders',
-      card: '014',
       description: 'Automatic rules per folder feeding the Batch queue.',
     },
   },
@@ -40,7 +31,6 @@ export const routes: Routes = [
     component: ComingSoonComponent,
     data: {
       title: 'API',
-      card: '015',
       description: 'Whisper-compatible external API access, port and startup settings.',
     },
   },

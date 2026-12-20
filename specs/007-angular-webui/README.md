@@ -21,6 +21,6 @@ Implement the [reviewed design](../006-frontend-design/README.md) incrementally.
 - [ ] Show local video with a subtitle overlay. Support hiding and picture-in-picture. Build the speaker-colored tape and the Script, Timeline and Tracks views around one playhead.
 - [ ] Replace Measurements with the status bar. Run files at full speed and live audio in real time, without a pace selector.
 - [ ] Integrate file transcription and live dictation over the existing API with progress, cancellation and recoverable errors. Keep local video playback in the browser and send audio blocks without uploading a copy of the video.
-- [ ] Verify parity with the existing WebUI before switching over. Keep podcasts available until [017](../017-online-sources/README.md) replaces them. Cover microphone and tab capture, media selection, podcasts, synchronized playback, timeline, editing, speakers, translation, exports, saved transcripts, engine controls, storage and measurements. Document manual checks where automation is unavailable.
+- [ ] Serve Angular at `/` and keep the original WebUI at `/legacy/`. Verify parity before retiring it. Keep podcasts available until [017](../017-online-sources/README.md) replaces them. Cover microphone and tab capture, media selection, podcasts, synchronized playback, timeline, editing, speakers, translation, exports, saved transcripts, engine controls, storage and measurements. Document manual checks where automation is unavailable.
 
 [Review](review.md) · [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)

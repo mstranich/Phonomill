@@ -20,7 +20,7 @@ def audio():
 
 
 def test_static_and_origin():
-    r = client.get("/")
+    r = client.get("/legacy/")
     assert r.status_code == 200 and "Earforge" in r.text
     assert r.headers["cross-origin-opener-policy"] == "same-origin"
     for path in ["/.git/config", "/serve.py", "/models/q4/manifest.json", "/models/q4/encoder.onnx"]:

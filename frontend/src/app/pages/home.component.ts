@@ -1,5 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
 import { EngineClient } from '../services/engine-client.service';
 import { MediaSessionService } from '../services/media-session.service';
@@ -10,116 +10,126 @@ import { SpeechSessionService } from '../services/speech-session.service';
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [RouterLink],
   template: `
-    <section
+    <div
       class="page"
       [class.first]="!hasRecent()"
       (dragover)="onDragOver($event)"
       (drop)="onDrop($event)"
     >
       @if (!hasRecent()) {
-        <header>
+        <div>
           <h1>What do you want to transcribe?</h1>
           <p class="quiet">Your audio and text stay on this computer.</p>
-        </header>
+        </div>
       } @else {
-        <h1 class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;">Home</h1>
+        <h1 hidden>Home</h1>
       }
 
       <div class="actions">
         <button type="button" class="action" (click)="openFile()">
           <svg class="ico l" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-            <path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3" />
+            <path d="M6 3h8l4 4v14H6zM14 3v4h4M10 11v6l5-3z" />
           </svg>
-          <div>
+          <span>
             <b>Open file</b>
-            <small>Audio or video, or drop it here</small>
-          </div>
+            <span class="quiet">Audio or video. You can also drop it here.</span>
+          </span>
         </button>
 
         <button type="button" class="action live" (click)="startLive()">
           <svg class="ico l" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="9" y="3" width="6" height="11" rx="3" />
-            <path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
+            <path
+              d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"
+            />
           </svg>
-          <div>
+          <span>
             <b>Record live</b>
-            <small>Microphone or tab audio</small>
-          </div>
+            <span class="quiet">Microphone, an app, a tab or the screen.</span>
+          </span>
         </button>
       </div>
 
-      @if (lastOpened()) {
-        <div class="card pad row">
+      @if (!hasRecent() || !nanoInstalled() || nanoDownloading()) {
+        <section class="card pad row">
           <div class="fill">
-            <b>{{ lastOpened() }}</b>
-            <small class="quiet">
-              Selected locally. Editor migration follows in the next milestone.</small
-            >
+            <h2>
+              {{ modelName() }} <span class="quiet">{{ modelDeviceSuffix() }}</span>
+            </h2>
+            <small>{{ modelSubtitle() }}</small>
           </div>
-        </div>
+          <button type="button" class="btn" (click)="engine.openModelDialog()">Change</button>
+          @if (!nanoInstalled() && !nanoDownloading()) {
+            <button type="button" class="btn" (click)="downloadNano()">Download now</button>
+          }
+        </section>
       }
-
-      <div class="card pad row">
-        <div class="fill">
-          <h2>{{ modelTitle() }}</h2>
-          <small class="quiet">{{ modelSubtitle() }}</small>
-        </div>
-        <a class="btn" routerLink="/settings">Change</a>
-        @if (!nanoInstalled() && !nanoDownloading()) {
-          <button type="button" class="btn primary" (click)="downloadNano()">Download now</button>
-        }
-      </div>
 
       @if (store.error()) {
-        <div class="card pad alert row" role="alert">
+        <section class="card pad alert row" role="alert">
           <span class="err fill">{{ store.error() }}</span>
           <button type="button" class="btn" (click)="store.error.set(null)">Dismiss</button>
-        </div>
+        </section>
       }
 
-      @if (hasRecent()) {
-        <div class="card">
-          <div class="head row">
+      @if (undecidedRecording(); as rec) {
+        <section class="card pad row">
+          <div class="fill">
+            <h2>Unsaved recording</h2>
+            <small
+              >{{ formatClock(rec.durationSec ?? 0) }}, recorded
+              {{ formatRecorded(rec.savedAt) }}</small
+            >
+          </div>
+          <button type="button" class="btn" (click)="openSaved(rec)">Review</button>
+          <button type="button" class="btn" (click)="keepRecording(rec)">Save</button>
+          <button type="button" class="btn" (click)="discardRecording(rec)">Discard</button>
+        </section>
+      }
+
+      @if (recentProjects().length > 0) {
+        <section class="card">
+          <div class="row pad">
             <h2 class="fill">Recent projects</h2>
-            <small class="quiet">{{ store.transcripts().length }}</small>
+            <button type="button" class="btn" (click)="openFile()">Open project</button>
           </div>
           <table class="grid">
             <thead>
               <tr>
-                <th>Project</th>
-                <th>Model</th>
-                <th>Status</th>
-                <th>Size</th>
-                <th>Opened</th>
-                <th></th>
+                <th scope="col">Project</th>
+                <th scope="col">Length</th>
+                <th scope="col">Opened</th>
+                <th scope="col">Status</th>
+                <th scope="col"></th>
               </tr>
             </thead>
             <tbody>
-              @for (item of store.transcripts(); track item.key) {
+              @for (item of recentProjects(); track item.key) {
                 <tr>
                   <td class="name">{{ item.name || item.key }}</td>
-                  <td class="quiet">{{ item.model || '—' }}</td>
-                  <td>{{ item.complete ? 'Complete' : 'Partial' }}</td>
-                  <td class="quiet">{{ formatSize(item.audioBytes) }}</td>
-                  <td class="quiet">{{ formatDate(item.savedAt) }}</td>
+                  <td>{{ formatLength(item.durationSec) }}</td>
+                  <td>{{ formatDate(item.savedAt) }}</td>
                   <td>
-                    <span class="row" style="justify-content: flex-end;">
-                      <button type="button" class="btn" (click)="openSaved(item)">
-                        {{ item.complete ? 'Open' : 'Resume' }}
-                      </button>
-                      <button type="button" class="btn" (click)="deleteSaved(item)">Remove</button>
-                    </span>
+                    @if (!item.complete) {
+                      <b class="busy">{{ formatStoppedStatus(item) }}</b>
+                    } @else if ((item.speakerCount ?? 1) > 1) {
+                      Speakers to review
+                    } @else {
+                      Complete
+                    }
+                  </td>
+                  <td>
+                    <button type="button" class="btn" (click)="openSaved(item)">
+                      {{ item.complete ? 'Open' : 'Resume' }}
+                    </button>
                   </td>
                 </tr>
               }
             </tbody>
           </table>
-        </div>
+        </section>
       }
-    </section>
+    </div>
   `,
 })
 export class HomeComponent implements OnInit {
@@ -135,6 +145,14 @@ export class HomeComponent implements OnInit {
   protected readonly hasRecent = computed(() => this.store.transcripts().length > 0);
   protected readonly gpuName = computed(() => this.engine.usage()?.gpu ?? null);
 
+  protected readonly undecidedRecording = computed(
+    () => this.store.transcripts().find((t) => t.undecidedLive) ?? null,
+  );
+
+  protected readonly recentProjects = computed(() =>
+    this.store.transcripts().filter((t) => !t.undecidedLive),
+  );
+
   protected readonly nanoInfo = computed(() => this.packages.inventory()['q4'] ?? null);
   protected readonly nanoInstalled = computed(() => {
     const info = this.nanoInfo();
@@ -142,13 +160,21 @@ export class HomeComponent implements OnInit {
   });
   protected readonly nanoDownloading = computed(() => Boolean(this.packages.progress()['q4']));
 
-  protected readonly modelTitle = computed(() => {
+  protected readonly modelName = computed(() => {
+    const key =
+      this.engine.engine()?.loaded?.model ?? this.engine.engine()?.selected?.model ?? 'q4';
+    return key === 'large-q4' ? 'Cohere Transcribe 2B' : 'Nano speech model';
+  });
+
+  protected readonly modelDeviceSuffix = computed(() => {
     const loaded = this.engine.engine()?.loaded;
-    if (loaded?.model) {
-      return `${loaded.model} speech model on ${(loaded.device ?? 'cpu').toUpperCase()}`;
+    if (loaded) {
+      return `on the ${(loaded.device ?? 'cpu').toUpperCase() === 'CUDA' ? 'GPU' : 'CPU'}`;
     }
-    const sel = this.engine.engine()?.selected?.model;
-    return sel ? `${sel} speech model` : 'Nano speech model on the CPU';
+    const selGpu = Boolean(
+      this.engine.engine()?.selected?.gpu ?? this.engine.engine()?.selected?.device === 'cuda',
+    );
+    return `on the ${selGpu ? 'GPU' : 'CPU'}`;
   });
 
   protected readonly modelSubtitle = computed(() => {
@@ -158,11 +184,13 @@ export class HomeComponent implements OnInit {
       const pct = p && p.total ? Math.round((p.got / p.total) * 100) : 0;
       return `Downloading… ${pct}%`;
     }
-    if (!this.nanoInstalled() && this.nanoInfo()?.size) {
-      const mb = Math.round(this.nanoInfo()!.size / 1e6);
-      return `Download ${mb} MB once. Earforge asks when you start, or you can get it ready now.`;
+    if (!this.nanoInstalled()) {
+      const mb = this.nanoInfo()?.size ? Math.round(this.nanoInfo()!.size / 1e6) : 522;
+      return `Download ${mb} MB once from Hugging Face. Earforge asks when you start, or you can get it ready now.`;
     }
-    return gpu ? `NVIDIA GPU detected: ${gpu}.` : 'Installed locally and ready to use on the CPU.';
+    return gpu
+      ? `NVIDIA GPU detected: ${gpu}. Ready on this computer.`
+      : 'Installed locally and ready to use on the CPU.';
   });
 
   protected downloadNano(): void {
@@ -244,8 +272,35 @@ export class HomeComponent implements OnInit {
       detail.peaks,
       detail.complete,
       detail.completedBlocks,
+      detail.durationSec,
+      Boolean(detail.undecidedLive),
     );
     await this.router.navigateByUrl('/editor');
+  }
+
+  async keepRecording(item: SavedTranscript): Promise<void> {
+    const doc = await this.store.loadTranscript(item.key);
+    if (!doc) return;
+    await this.store.saveTranscript(
+      {
+        key: doc.key,
+        name: doc.name,
+        model: doc.model,
+        language: doc.language,
+        complete: doc.complete,
+        savedAt: doc.savedAt,
+        durationSec: doc.durationSec,
+        isLive: true,
+        undecidedLive: false,
+      },
+      doc.words,
+      doc.speakers,
+      { audioBlob: doc.audioBlob, peaks: doc.peaks },
+    );
+  }
+
+  async discardRecording(item: SavedTranscript): Promise<void> {
+    await this.store.deleteTranscript(item.key);
   }
 
   async startLive(): Promise<void> {
@@ -254,7 +309,7 @@ export class HomeComponent implements OnInit {
       return;
     }
     if (!(await this.prepareDocumentSwitch())) return;
-    this.session.openLiveSession('Live recording');
+    this.session.openLiveSession();
     await this.router.navigateByUrl('/editor');
   }
 
@@ -268,13 +323,57 @@ export class HomeComponent implements OnInit {
     void this.store.deleteTranscript(item.key);
   }
 
-  formatSize(bytes: number | undefined): string {
-    if (!bytes) return '—';
-    return `${(bytes / 1e6).toFixed(1)} MB`;
+  formatClock(seconds: number): string {
+    const s = Math.max(0, Math.floor(seconds));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  formatLength(seconds: number | undefined): string {
+    if (!seconds || seconds <= 0) return '—';
+    if (seconds >= 60) {
+      const mins = seconds / 60;
+      return mins >= 10 ? `${Math.round(mins)} min` : `${mins.toFixed(1)} min`;
+    }
+    return `${Math.round(seconds)} s`;
+  }
+
+  formatStoppedStatus(item: SavedTranscript): string {
+    const at = item.stoppedAtSec;
+    if (!at || at <= 0) return 'Stopped';
+    if (at >= 60) {
+      const mins = at / 60;
+      return `Stopped at ${mins >= 10 ? Math.round(mins) : mins.toFixed(1)} min`;
+    }
+    return `Stopped at ${Math.round(at)} s`;
+  }
+
+  /** Same date, written to follow other words in a sentence. */
+  formatRecorded(ts: number | undefined): string {
+    return this.formatDate(ts).replace(/^(Today|Yesterday)/, (word) => word.toLowerCase());
   }
 
   formatDate(ts: number | undefined): string {
     if (!ts) return '—';
-    return new Date(ts).toLocaleDateString();
+    const d = new Date(ts);
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    if (sameDay) {
+      return `Today, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+    }
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (
+      d.getFullYear() === yest.getFullYear() &&
+      d.getMonth() === yest.getMonth() &&
+      d.getDate() === yest.getDate()
+    ) {
+      return 'Yesterday';
+    }
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   }
 }

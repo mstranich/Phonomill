@@ -1,30 +1,48 @@
+import pytest
 from fastapi.testclient import TestClient
 
-from earforge.app import _angular_dist_dir, app
+from earforge import app as server
+
+client = TestClient(server.app)
 
 
-def test_root_serves_legacy_webui():
-    client = TestClient(app)
+@pytest.fixture
+def dist(tmp_path, monkeypatch):
+    (tmp_path / "index.html").write_text("<app-root></app-root>", encoding="utf8")
+    (tmp_path / "main.js").write_text("1", encoding="utf8")
+    monkeypatch.setattr(server, "_angular_dist_dir", lambda: tmp_path)
+
+
+def test_root_serves_angular(dist):
+    for path in ["/", "/home", "/editor", "/settings", "/api"]:
+        res = client.get(path)
+        assert res.status_code == 200 and "app-root" in res.text
+    assert client.get("/main.js").text == "1"
+
+
+def test_missing_build_links_to_legacy(monkeypatch):
+    monkeypatch.setattr(server, "_angular_dist_dir", lambda: None)
     res = client.get("/")
-    assert res.status_code == 200
-    assert "text/html" in res.headers.get("content-type", "")
-    assert "app-root" not in res.text
+    assert res.status_code == 503 and "/legacy/" in res.text
+    assert client.get("/main.js").status_code == 404
 
 
-def test_angular_app_and_spa_route():
-    client = TestClient(app)
-    res = client.get("/app/")
-    if _angular_dist_dir() is None:
-        assert res.status_code == 404
-        return
-    assert res.status_code == 200
-    assert "app-root" in res.text
-    res_home = client.get("/app/home")
-    assert res_home.status_code == 200
-    assert "app-root" in res_home.text
+def test_legacy_serves_original_webui_and_assets():
+    res = client.get("/legacy?device=cpu", follow_redirects=False)
+    assert res.headers["location"] == "/legacy/?device=cpu"
+    res = client.get("/legacy/")
+    assert res.status_code == 200 and "js/main.js" in res.text
+    for path in ["/legacy/js/main.js", "/legacy/assets/bench.wav", "/assets/recursive.ttf"]:
+        assert client.get(path).status_code == 200
 
 
-def test_unknown_paths_return_404():
-    client = TestClient(app)
-    assert client.get("/nonexistent-path").status_code == 404
-    assert client.get("/app/nonexistent.js").status_code == 404
+def test_server_routes_and_unknown_paths(dist):
+    assert client.get("/api/engine").headers["content-type"] == "application/json"
+    for path in [
+        "/nonexistent",
+        "/nonexistent.js",
+        "/api/nonexistent",
+        "/legacy/nonexistent",
+        "/..%5Cserve.py",
+    ]:
+        assert client.get(path).status_code == 404

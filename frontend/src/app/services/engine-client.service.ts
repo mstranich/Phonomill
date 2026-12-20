@@ -47,6 +47,17 @@ export interface UsageStatus {
   modelBusy: number;
 }
 
+export interface RunTimingStats {
+  audioSec: number;
+  wallSec: number;
+  featuresMs: number;
+  encoderMs: number;
+  decoderMs: number;
+  alignMs: number;
+  tokens: number;
+  liveUpdateSec?: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class EngineClient {
   private readonly http = inject(HttpClient);
@@ -58,6 +69,18 @@ export class EngineClient {
   readonly offline = signal(false);
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
+  readonly dialogOpen = signal(false);
+  readonly lastTiming = signal<RunTimingStats | null>(null);
+  readonly rightNotice = signal<string>('');
+
+  openModelDialog(): void {
+    this.error.set(null);
+    this.dialogOpen.set(true);
+  }
+
+  closeModelDialog(): void {
+    this.dialogOpen.set(false);
+  }
 
   private pollingStarted = false;
 

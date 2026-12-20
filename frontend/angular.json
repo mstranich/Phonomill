@@ -52,7 +52,7 @@
             },
             "browser": {
               "outputPath": "dist/browser",
-              "baseHref": "/app/",
+              "baseHref": "/",
               "outputHashing": "all"
             },
             "desktop": {

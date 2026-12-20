@@ -1,10 +1,25 @@
-import { Component, DestroyRef, ElementRef, ViewChild, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  HostListener,
+  OnInit,
+  ViewChild,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { TapeComponent } from '../components/tape.component';
 import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
+import { LanguageClient } from '../services/language-client.service';
 import { EditorView, MediaSessionService, TranscriptTurn } from '../services/media-session.service';
+import { PackageClient } from '../services/package-client.service';
+import { SessionStore } from '../services/session-store.service';
 import { LiveSource, SpeechSessionService } from '../services/speech-session.service';
+import { SubtitleCue } from '../utils/cues';
 
 @Component({
   selector: 'app-editor',
@@ -27,19 +42,27 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
         [class.float]="session.videoMode() === 'pip'"
         [class.nov]="!session.isVideo() || session.videoMode() === 'hidden'"
       >
-        <header class="title row">
-          @if (session.mode() === 'live') {
+        <div class="row title">
+          @if (session.mode() === 'live' && !session.pendingLiveDecision()) {
             <select
-              aria-label="Live audio source"
-              [value]="liveSource()"
+              aria-label="Source"
+              [value]="selectedSourceValue()"
               [disabled]="speech.busy()"
               (change)="onLiveSourceChange($event)"
             >
-              <option value="mic">Microphone</option>
-              <option value="tab">Tab audio</option>
+              @if (speech.audioInputs().length === 0) {
+                <option value="mic:">Microphone: Default</option>
+              } @else {
+                @for (mic of speech.audioInputs(); track mic.deviceId) {
+                  <option [value]="'mic:' + mic.deviceId">{{ mic.label }}</option>
+                }
+              }
+              <option value="tab:">Tab or window</option>
             </select>
             @if (speech.recording()) {
-              <button type="button" class="btn stop" (click)="speech.stopLive()">Stop</button>
+              <button type="button" class="btn stop record" (click)="speech.stopLive()">
+                Stop
+              </button>
             } @else {
               <button
                 type="button"
@@ -47,67 +70,238 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
                 [disabled]="speech.busy()"
                 (click)="startLive()"
               >
-                {{ speech.state() === 'finalizing' ? 'Finalizing…' : 'Record' }}
+                {{ speech.state() === 'finalizing' ? 'Stopping…' : 'Record' }}
               </button>
             }
-            <h1 class="clock">{{ formatTime(speech.elapsedSeconds()) }}</h1>
-            <div class="level" role="meter" aria-label="Input level">
-              @for (bar of levelBars; track bar) {
-                <i [class.on]="speech.inputLevel() * 16 > bar"></i>
-              }
-            </div>
+            <h1 class="clock" aria-label="Recording time">
+              {{ formatClock(speech.elapsedSeconds()) }}
+            </h1>
+            @if (speech.recording()) {
+              <span
+                class="level"
+                role="meter"
+                aria-label="Input level"
+                [attr.aria-valuenow]="Math.round(speech.inputLevel() * 100)"
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
+                @for (bar of levelBars; track bar) {
+                  <i [class.on]="speech.inputLevel() * 16 > bar"></i>
+                }
+              </span>
+            }
             <span class="fill"></span>
+            <span class="menu-wrap">
+              <button
+                type="button"
+                class="btn menu"
+                [attr.aria-expanded]="openMenu() === 'options'"
+                (click)="toggleMenu('options', $event)"
+              >
+                Options <span class="quiet">{{ optionsSummary() }}</span>
+              </button>
+              @if (openMenu() === 'options') {
+                <div class="popover-menu" (click)="$event.stopPropagation()">
+                  <label class="row">
+                    <span class="fill">Language</span>
+                    <select
+                      aria-label="Language"
+                      [value]="session.language()"
+                      [disabled]="speech.busy()"
+                      (change)="onLanguageChange($event)"
+                    >
+                      <option value="auto">Detect language</option>
+                      <option value="en">English</option>
+                      <option value="es">Spanish</option>
+                      <option value="fr">French</option>
+                      <option value="de">German</option>
+                      <option value="it">Italian</option>
+                      <option value="pt">Portuguese</option>
+                      <option value="zh">Chinese</option>
+                      <option value="ja">Japanese</option>
+                    </select>
+                  </label>
+                  <label class="row">
+                    <span class="fill">Style</span>
+                    <select
+                      aria-label="Style"
+                      [value]="session.style()"
+                      [disabled]="speech.busy()"
+                      (change)="onStyleChange($event)"
+                    >
+                      <option value="verbatim">Verbatim</option>
+                      <option value="clean">Clean</option>
+                    </select>
+                  </label>
+                  <label class="check">
+                    <input
+                      type="checkbox"
+                      [checked]="session.speakersEnabled()"
+                      [disabled]="speech.busy()"
+                      (change)="onSpeakersToggle($event)"
+                    />
+                    Separate speakers
+                  </label>
+                </div>
+              }
+            </span>
           } @else {
             <h1>{{ session.mediaName() }}</h1>
-            <small class="quiet">{{ formatTime(session.duration()) }}</small>
-            <span class="fill"></span>
-            @if (session.mode() === 'file' && session.file()) {
-              @if (speech.state() === 'transcribing' || speech.state() === 'connecting') {
-                <button type="button" class="btn" (click)="speech.cancel()">Cancel</button>
-              } @else {
-                @if (session.isPartial() && session.words().length > 0) {
-                  <button type="button" class="btn primary" (click)="resumeFile()">Resume</button>
-                }
-                <button
-                  type="button"
-                  class="btn"
-                  [class.primary]="!(session.isPartial() && session.words().length > 0)"
-                  (click)="transcribeFile()"
-                >
+            <small>{{ formatDurationMeta(session.duration()) }}</small>
+            @if (!session.pendingLiveDecision()) {
+              <span class="fill"></span>
+              @if (
+                session.mode() === 'file' &&
+                session.file() &&
+                !speech.busy() &&
+                !speech.error() &&
+                session.isPartial() &&
+                session.words().length > 0
+              ) {
+                <button type="button" class="btn primary" (click)="resumeFile()">Resume</button>
+              }
+              @if (
+                session.mode() === 'file' &&
+                session.file() &&
+                !speech.busy() &&
+                session.words().length === 0 &&
+                !modelDownloading()
+              ) {
+                <button type="button" class="btn primary" (click)="transcribeFile()">
                   Transcribe
                 </button>
               }
+              <span class="menu-wrap">
+                <button
+                  type="button"
+                  class="btn menu"
+                  [attr.aria-expanded]="openMenu() === 'options'"
+                  (click)="toggleMenu('options', $event)"
+                >
+                  Options <span class="quiet">{{ optionsSummary() }}</span>
+                </button>
+                @if (openMenu() === 'options') {
+                  <div class="popover-menu" (click)="$event.stopPropagation()">
+                    <label class="row">
+                      <span class="fill">Language</span>
+                      <select
+                        aria-label="Language"
+                        [value]="session.language()"
+                        [disabled]="speech.busy()"
+                        (change)="onLanguageChange($event)"
+                      >
+                        <option value="auto">Detect language</option>
+                        <option value="en">English</option>
+                        <option value="es">Spanish</option>
+                        <option value="fr">French</option>
+                        <option value="de">German</option>
+                        <option value="it">Italian</option>
+                        <option value="pt">Portuguese</option>
+                        <option value="zh">Chinese</option>
+                        <option value="ja">Japanese</option>
+                      </select>
+                    </label>
+                    <label class="row">
+                      <span class="fill">Style</span>
+                      <select
+                        aria-label="Style"
+                        [value]="session.style()"
+                        [disabled]="speech.busy()"
+                        (change)="onStyleChange($event)"
+                      >
+                        <option value="verbatim">Verbatim</option>
+                        <option value="clean">Clean</option>
+                      </select>
+                    </label>
+                    <label class="check">
+                      <input
+                        type="checkbox"
+                        [checked]="session.speakersEnabled()"
+                        [disabled]="speech.busy()"
+                        (change)="onSpeakersToggle($event)"
+                      />
+                      Separate speakers
+                    </label>
+                    @if (session.mode() === 'file' && session.file() && !speech.busy()) {
+                      <button type="button" class="btn" (click)="retranscribeFromMenu()">
+                        Transcribe
+                      </button>
+                    }
+                  </div>
+                }
+              </span>
             }
           }
-        </header>
+        </div>
+
+        @if (session.pendingLiveDecision() && !speech.busy()) {
+          <section class="card pad row">
+            <div class="fill">
+              <h2>Keep this recording?</h2>
+              <small>
+                Save stores the audio and text in this browser. You can decide later from Home.
+              </small>
+            </div>
+            <button type="button" class="btn" (click)="discardLiveRecording()">Discard</button>
+            <button type="button" class="btn primary" (click)="keepLiveRecording()">Save</button>
+          </section>
+        }
+
+        @if (store.error()) {
+          <section class="card pad row alert" role="alert">
+            <span class="err fill">{{ store.error() }}</span>
+            <button type="button" class="btn" (click)="store.error.set(null)">Dismiss</button>
+          </section>
+        }
+
+        @if (translator.error()) {
+          <section class="card pad row alert" role="alert">
+            <span class="err fill">{{ translator.error() }}</span>
+            <button type="button" class="btn" (click)="translator.error.set(null)">Dismiss</button>
+          </section>
+        }
 
         @if (speech.error()) {
-          <div class="card pad alert row" role="alert">
-            <span class="err fill">{{ speech.error() }}</span>
-            <button type="button" class="btn" (click)="speech.error.set(null)">Dismiss</button>
-          </div>
+          <section class="card pad row alert" role="alert">
+            <div class="fill">
+              <b class="err">{{ errorHeadline() }}</b>
+              <br />
+              <small>{{ speech.error() }}</small>
+            </div>
+            @if (session.isPartial() && session.words().length > 0 && session.mode() === 'file') {
+              <button type="button" class="btn primary" (click)="resumeFile()">Resume</button>
+            } @else {
+              <button type="button" class="btn" (click)="speech.error.set(null)">Dismiss</button>
+            }
+          </section>
         }
 
         @if (speech.state() === 'transcribing' || speech.state() === 'connecting') {
-          <div class="card pad row">
-            <small class="quiet">
-              {{
-                speech.state() === 'connecting'
-                  ? 'Decoding audio…'
-                  : 'Transcribing ' +
-                    formatTime(speech.completedSeconds()) +
-                    ' / ' +
-                    formatTime(speech.totalSeconds())
-              }}
-            </small>
-            <div class="bar fill">
-              <i [style.width.%]="transcribePercent()"></i>
+          <section class="card pad row">
+            <b class="busy">Transcribing</b>
+            <div class="fill">
+              <div
+                class="bar"
+                role="progressbar"
+                [attr.aria-valuenow]="transcribePercent()"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-label="Progress"
+              >
+                <i [style.width.%]="transcribePercent()"></i>
+              </div>
             </div>
-          </div>
+            <span>
+              {{ formatClock(speech.completedSeconds()) }} of
+              {{ formatClock(speech.totalSeconds() || session.duration()) }}
+            </span>
+            <button type="button" class="btn" (click)="speech.cancel()">Pause</button>
+            <button type="button" class="btn" (click)="cancelAndReset()">Cancel</button>
+          </section>
         }
 
         @if (session.objectUrl() && session.isVideo()) {
-          <section class="stage">
+          <div class="stage">
             <div class="video">
               <video
                 #mediaEl
@@ -118,9 +312,9 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
                 (pause)="session.playing.set(false)"
                 (ended)="session.playing.set(false)"
               ></video>
-              @if (session.activeSubtitle()) {
+              @if (activeCue(); as cue) {
                 <p>
-                  <span>{{ session.activeSubtitle() }}</span>
+                  <span>{{ cue.text }}</span>
                 </p>
               }
               <div class="v-controls">
@@ -143,65 +337,121 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
               </div>
             </div>
 
-            <div class="active card">
-              <div class="row">
-                @if (session.activeTurn(); as turn) {
-                  <span class="chip" [class.s1]="turn.speaker % 2 === 1">
-                    {{ session.speakerName(turn.speaker) }}
-                  </span>
-                  <small class="quiet"
-                    >{{ formatTime(turn.start) }} – {{ formatTime(turn.end) }}</small
+            @if (modelDownloading(); as dl) {
+              <section class="card active">
+                <h2>Getting the speech model ready</h2>
+                <div
+                  class="bar"
+                  role="progressbar"
+                  [attr.aria-valuenow]="dl.pct"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-label="Progress"
+                >
+                  <i [style.width.%]="dl.pct"></i>
+                </div>
+                <span>
+                  {{ dl.gotMb }} of {{ dl.totalMb }} MB. Transcription starts when the download
+                  finishes. You can play the video meanwhile.
+                </span>
+              </section>
+            } @else {
+              <section class="card active" aria-label="Active subtitle">
+                <div class="row">
+                  @if (activeCue(); as cue) {
+                    <span [class]="'chip s' + (cue.speaker % 6)">
+                      {{ session.speakerName(cue.speaker) }}
+                    </span>
+                    <span class="quiet">
+                      {{ formatCueTime(cue.start) }} – {{ formatCueTime(cue.end) }}
+                    </span>
+                  } @else if (session.activeTurn(); as turn) {
+                    <span [class]="'chip s' + (turn.speaker % 6)">
+                      {{ session.speakerName(turn.speaker) }}
+                    </span>
+                    <span class="quiet">
+                      {{ formatCueTime(turn.start) }} – {{ formatCueTime(turn.end) }}
+                    </span>
+                  } @else {
+                    <span class="quiet">Active subtitle</span>
+                  }
+                  <span class="fill"></span>
+                  @if (session.videoMode() === 'hidden') {
+                    <button type="button" class="btn" (click)="session.videoMode.set('inline')">
+                      Show video
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="session.cues().length === 0"
+                    (click)="jumpCue(-1)"
                   >
-                } @else {
-                  <span class="quiet">Active subtitle</span>
-                }
-                <span class="fill"></span>
-                @if (session.videoMode() === 'hidden') {
-                  <button type="button" class="btn" (click)="session.videoMode.set('inline')">
-                    Show video
+                    Previous
                   </button>
-                }
-                <button
-                  type="button"
-                  class="btn"
-                  [disabled]="session.turns().length === 0"
-                  (click)="jumpTurn(-1)"
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="session.cues().length === 0"
+                    (click)="jumpCue(1)"
+                  >
+                    Next
+                  </button>
+                </div>
+                <p>
+                  @if (activeCueWords().length > 0) {
+                    @for (w of activeCueWords(); track w.id) {
+                      <span
+                        class="w"
+                        [class.now]="w.id === activeWordId()"
+                        (click)="session.seek(w.start)"
+                        >{{ w.text }}</span>{{ ' ' }}
+                    }
+                  } @else if (speech.tentativeText()) {
+                    <span class="tent">{{ speech.tentativeText() }}</span>
+                  } @else if (session.words().length === 0) {
+                    <span class="quiet">Words appear here as they are recognized.</span>
+                  }
+                </p>
+                <small
+                  >Click a word to hear that moment. Shift-click to select words and change the
+                  speaker.</small
                 >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  class="btn"
-                  [disabled]="session.turns().length === 0"
-                  (click)="jumpTurn(1)"
-                >
-                  Next
-                </button>
-              </div>
-              <p>
-                @if (session.activeSubtitle()) {
-                  {{ session.activeSubtitle() }}
-                } @else if (speech.tentativeText()) {
-                  <span class="tent">{{ speech.tentativeText() }}</span>
-                } @else if (session.words().length === 0) {
-                  <span class="quiet">Click Transcribe or Record to start streaming words.</span>
-                }
-              </p>
+              </section>
+            }
+          </div>
+        } @else if (modelDownloading(); as dl) {
+          <section class="card active">
+            <h2>Getting the speech model ready</h2>
+            <div
+              class="bar"
+              role="progressbar"
+              [attr.aria-valuenow]="dl.pct"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-label="Progress"
+            >
+              <i [style.width.%]="dl.pct"></i>
             </div>
+            <span>
+              {{ dl.gotMb }} of {{ dl.totalMb }} MB. Transcription starts when the download
+              finishes.
+            </span>
           </section>
         }
 
-        <section class="card">
+        <section class="card tape" aria-label="Tape">
           <app-tape
             [duration]="session.duration()"
             [currentTime]="session.currentTime()"
             [turns]="session.turns()"
             [peaks]="session.waveformPeaks()"
+            [liveMode]="session.mode() === 'live'"
             (seekRequested)="session.seek($event)"
           />
         </section>
 
-        @if (session.mode() !== 'live' || (session.objectUrl() && !speech.recording())) {
+        @if (session.mode() !== 'live') {
           <div class="row">
             <button
               type="button"
@@ -209,14 +459,17 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
               [disabled]="!session.objectUrl()"
               (click)="togglePlay()"
             >
+              <svg class="ico s" viewBox="0 0 24 24" aria-hidden="true">
+                <path [attr.d]="session.playing() ? 'M8 5v14M16 5v14' : 'M7 4l12 8-12 8z'" />
+              </svg>
               {{ session.playing() ? 'Pause' : 'Play' }}
             </button>
-            <span
-              ><b>{{ formatTime(session.currentTime()) }}</b>
-              <span class="quiet">/ {{ formatTime(session.duration()) }}</span></span
-            >
-            <label class="row quiet"
-              >Speed
+            <span>
+              <b>{{ formatClock(session.currentTime()) }}</b>
+              <span class="quiet"> / {{ formatClock(session.duration()) }}</span>
+            </span>
+            <label class="row quiet">
+              Speed
               <select
                 aria-label="Playback speed"
                 [value]="session.playbackRate()"
@@ -227,22 +480,32 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
                 <option value="1.25">1.25×</option>
                 <option value="1.5">1.5×</option>
                 <option value="2">2×</option>
+                <option value="3">3×</option>
               </select>
             </label>
-            <span class="fill"></span>
+            <label class="check quiet">
+              <input
+                type="checkbox"
+                [checked]="session.skipPauses()"
+                (change)="onSkipPausesChange($event)"
+              />
+              Skip pauses
+            </label>
             @for (spk of session.speakers(); track $index; let si = $index) {
-              <span class="chip" [class.s1]="si % 2 === 1">{{ spk }}</span>
+              <span [class]="'chip s' + (si % 6)">{{ spk }}</span>
             }
           </div>
         }
 
-        <section class="views card">
+        <section class="card views" aria-label="Transcript" #viewsCard>
           <div class="row head">
             <div class="seg" role="tablist" aria-label="Transcript view">
               <button
                 type="button"
                 role="tab"
                 [attr.aria-selected]="view() === 'script'"
+                [attr.tabindex]="view() === 'script' ? 0 : -1"
+                (keydown)="onTabKeydown($event, 'script')"
                 (click)="view.set('script')"
               >
                 Script
@@ -251,6 +514,8 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
                 type="button"
                 role="tab"
                 [attr.aria-selected]="view() === 'timeline'"
+                [attr.tabindex]="view() === 'timeline' ? 0 : -1"
+                (keydown)="onTabKeydown($event, 'timeline')"
                 (click)="view.set('timeline')"
               >
                 Timeline
@@ -259,111 +524,277 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
                 type="button"
                 role="tab"
                 [attr.aria-selected]="view() === 'tracks'"
+                [attr.tabindex]="view() === 'tracks' ? 0 : -1"
+                (keydown)="onTabKeydown($event, 'tracks')"
                 (click)="view.set('tracks')"
               >
                 Tracks
               </button>
             </div>
             <span class="fill"></span>
-            <button
-              type="button"
-              class="btn"
-              [disabled]="session.turns().length === 0"
-              (click)="exportSrt()"
-            >
-              Export SRT
-            </button>
-            <button
-              type="button"
-              class="btn"
-              [disabled]="session.turns().length === 0"
-              (click)="exportJson()"
-            >
-              Export JSON
+
+            <span class="menu-wrap">
+              <button
+                type="button"
+                class="btn menu"
+                [attr.aria-expanded]="openMenu() === 'translate'"
+                (click)="toggleMenu('translate', $event)"
+              >
+                Translate
+              </button>
+              @if (openMenu() === 'translate') {
+                <div class="popover-menu list" (click)="$event.stopPropagation()">
+                  <button type="button" class="btn" (click)="translateTo('')">Off</button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="translator.busy() || session.turns().length === 0"
+                    (click)="translateTo('en')"
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="translator.busy() || session.turns().length === 0"
+                    (click)="translateTo('es')"
+                  >
+                    Spanish
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="translator.busy() || session.turns().length === 0"
+                    (click)="translateTo('fr')"
+                  >
+                    French
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="translator.busy() || session.turns().length === 0"
+                    (click)="translateTo('de')"
+                  >
+                    German
+                  </button>
+                </div>
+              }
+            </span>
+
+            <span class="menu-wrap">
+              <button
+                type="button"
+                class="btn menu"
+                [attr.aria-expanded]="openMenu() === 'export'"
+                (click)="toggleMenu('export', $event)"
+              >
+                Export
+              </button>
+              @if (openMenu() === 'export') {
+                <div class="popover-menu list" (click)="$event.stopPropagation()">
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="session.turns().length === 0"
+                    (click)="exportSrt()"
+                  >
+                    Export SRT
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="session.turns().length === 0"
+                    (click)="exportJson()"
+                  >
+                    Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="session.words().length === 0"
+                    (click)="copyText()"
+                  >
+                    {{ copied() ? 'Copied' : 'Copy text' }}
+                  </button>
+                </div>
+              }
+            </span>
+
+            <button type="button" class="btn" aria-label="Full screen" (click)="toggleFullscreen()">
+              <svg class="ico s" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+              </svg>
             </button>
           </div>
-          <div class="vbody">
+
+          @if (selectionRange(); as range) {
+            <div class="row head" style="background: var(--tape-soft)">
+              <small>Selected words {{ range.start + 1 }}–{{ range.end + 1 }}</small>
+              <span class="fill"></span>
+              @for (spk of session.speakers(); track $index; let si = $index) {
+                <button type="button" class="btn" (click)="assignSelection(si)">{{ spk }}</button>
+              }
+              <button type="button" class="btn" (click)="assignSelectionNew()">
+                + New speaker
+              </button>
+              <button type="button" class="btn" (click)="selectionRange.set(null)">Clear</button>
+            </div>
+          }
+
+          <div class="vbody" role="tabpanel" tabindex="0">
             @switch (view()) {
               @case ('script') {
                 <div class="script">
-                  @for (turn of session.turns(); track turn.id) {
+                  @for (turn of session.turns(); track turn.id; let isLast = $last) {
                     <div>
-                      <div class="row">
-                        <span class="chip" [class.s1]="turn.speaker % 2 === 1">
-                          {{ session.speakerName(turn.speaker) }}
-                        </span>
-                        <small class="quiet">{{ formatTime(turn.start) }}</small>
-                      </div>
+                      <button
+                        type="button"
+                        [class]="'chip chip-btn s' + (turn.speaker % 6)"
+                        (click)="promptRenameSpeaker(turn.speaker)"
+                        title="Click to rename speaker"
+                      >
+                        {{ session.speakerName(turn.speaker) }}
+                      </button>
+                      {{ ' ' }}<small>{{ formatClock(turn.start) }}</small>
                       <p>
                         @for (w of turn.words; track w.id) {
                           <span
                             class="w"
-                            [class.now]="w.id === activeWordId()"
-                            (click)="session.seek(w.start)"
-                          >
-                            {{ w.text }}
-                          </span>
-                          {{ ' ' }}
+                            [class.now]="session.mode() !== 'live' && w.id === activeWordId()"
+                            [class.sel]="isWordSelected(w.id)"
+                            (click)="onWordClick(w.id, w.start, $event)"
+                            >{{ w.text }}</span>{{ ' ' }}
+                        }
+                        @if (isLast && speech.tentativeText()) {
+                          <span class="tent">{{ speech.tentativeText() }}</span>
                         }
                       </p>
+                      @if (translations()[turn.id]; as tr) {
+                        <p class="quiet" style="font-size: 16px">{{ tr }}</p>
+                      }
                     </div>
                   } @empty {
-                    <p class="quiet">No segments available yet.</p>
-                  }
-                  @if (speech.tentativeText()) {
-                    <p class="tent">{{ speech.tentativeText() }}</p>
+                    @if (speech.tentativeText()) {
+                      <p>
+                        <span class="tent">{{ speech.tentativeText() }}</span>
+                      </p>
+                    } @else {
+                      <p class="quiet">
+                        {{
+                          session.mode() === 'live'
+                            ? 'Press Record when you are ready. Faint words may still change.'
+                            : 'Words appear here as they are recognized.'
+                        }}
+                      </p>
+                    }
                   }
                 </div>
               }
               @case ('timeline') {
-                <div class="timeline-wrap">
-                  <div class="timeline-inner" [style.width.px]="timelineWidth()">
-                    <div class="head-line" [style.left.%]="playheadPercent()"></div>
-                    @for (w of session.words(); track w.id) {
-                      <button
-                        type="button"
-                        class="t-word"
-                        [class.now]="w.id === activeWordId()"
-                        [style.left.%]="wordLeft(w.start)"
-                        [style.top.px]="(w.speaker % 2) * 56 + 18"
-                        (click)="session.seek(w.start)"
-                      >
-                        {{ w.text }}
-                      </button>
-                    } @empty {
-                      <p class="quiet pad">Timeline will populate as words arrive.</p>
+                @let win = timelineWindow();
+                <div class="lanes">
+                  <div class="scale">
+                    @for (tk of windowTicks(win.from, win.to); track tk.time) {
+                      <small [style.left.%]="tk.pct">{{ tk.label }}</small>
                     }
                   </div>
+                  <div class="words" style="margin-left: 120px">
+                    @for (w of timelineWords(); track w.id; let idx = $index) {
+                      <i
+                        [class]="'s' + (w.speaker % 6)"
+                        [style.--c]="'var(--spk' + (w.speaker % 6) + ')'"
+                        [style.left.%]="winX(w.start, win)"
+                        [style.width.%]="
+                          Math.max(0.4, winX(w.end, win) - winX(w.start, win) - 0.15)
+                        "
+                      ></i>
+                      <span
+                        class="w"
+                        [class.now]="w.id === activeWordId()"
+                        [style.left.%]="winX(w.start, win)"
+                        [style.top.px]="14 + (idx % 5) * 25"
+                        (click)="session.seek(w.start)"
+                        >{{ w.text }}</span
+                      >
+                    }
+                  </div>
+                  <i
+                    class="head-line"
+                    [style.left]="
+                      'calc(120px + (100% - 120px) * ' +
+                      winX(session.currentTime(), win) / 100 +
+                      ')'
+                    "
+                  ></i>
                 </div>
               }
               @case ('tracks') {
+                @let twin = tracksWindow();
                 <div class="lanes">
+                  <div class="scale">
+                    @for (tk of windowTicks(twin.from, twin.to); track tk.time) {
+                      <small [style.left.%]="tk.pct">{{ tk.label }}</small>
+                    }
+                  </div>
                   @for (spk of session.speakers(); track $index; let si = $index) {
                     <div class="lane">
-                      <input
-                        type="text"
-                        class="spk-input"
-                        [value]="spk"
-                        [attr.aria-label]="'Rename speaker ' + (si + 1)"
-                        (change)="onRenameSpeaker(si, $event)"
-                      />
-                      <div class="lane-body">
-                        @for (turn of turnsForSpeaker(si); track turn.id) {
+                      <button
+                        type="button"
+                        [class]="'chip chip-btn s' + (si % 6)"
+                        (click)="promptRenameSpeaker(si)"
+                        title="Click to rename speaker"
+                      >
+                        {{ spk }}
+                      </button>
+                      <div>
+                        @for (turn of clipsForSpeaker(si); track turn.id) {
                           <button
                             type="button"
-                            class="clip"
-                            [class.s1]="si % 2 === 1"
-                            [style.left.%]="wordLeft(turn.start)"
-                            [style.width.%]="turnWidth(turn)"
-                            (click)="cycleTurnSpeaker(turn)"
-                            title="Click to reassign speaker"
+                            [class]="'clip s' + (si % 6)"
+                            [class.on]="activeCue()?.start === turn.start"
+                            [style.left.%]="clipX(turn.start, twin)"
+                            [style.width.%]="
+                              Math.max(0.5, clipX(turn.end, twin) - clipX(turn.start, twin) - 0.2)
+                            "
+                            (click)="onClipClick(turn, $event)"
+                            [attr.aria-label]="
+                              spk +
+                              ', ' +
+                              formatClock(turn.start) +
+                              ' to ' +
+                              formatClock(turn.end) +
+                              ': ' +
+                              turnText(turn)
+                            "
+                            title="Click to play · Shift-click to change speaker"
                           >
+                            <svg
+                              viewBox="0 0 1000 60"
+                              preserveAspectRatio="none"
+                              fill="none"
+                              aria-hidden="true"
+                            >
+                              <path
+                                [attr.d]="clipWavePath(turn)"
+                                stroke="var(--c)"
+                                stroke-width="2"
+                                vector-effect="non-scaling-stroke"
+                              />
+                            </svg>
                             <span>{{ turnText(turn) }}</span>
                           </button>
                         }
                       </div>
                     </div>
                   }
+                  <i
+                    class="head-line"
+                    [style.left]="
+                      'calc(120px + (100% - 120px) * ' +
+                      winX(session.currentTime(), twin) / 100 +
+                      ')'
+                    "
+                  ></i>
                 </div>
               }
             }
@@ -373,6 +804,10 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
     }
   `,
   styles: `
+    :host {
+      display: block;
+      height: 100%;
+    }
     .editor {
       min-height: 100%;
       display: flex;
@@ -391,7 +826,7 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
     .stage {
       display: flex;
       gap: 14px;
-      height: clamp(190px, 30vh, 270px);
+      height: clamp(190px, 32vh, 290px);
     }
     .video {
       position: relative;
@@ -414,7 +849,7 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
       bottom: 7%;
       text-align: center;
       color: #fff;
-      font-size: 18px;
+      font-size: 20px;
       line-height: 1.5;
       font-weight: 550;
       pointer-events: none;
@@ -433,7 +868,7 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
       gap: 6px;
     }
     .v-controls .btn {
-      min-height: 30px;
+      min-height: 32px;
       padding: 3px 10px;
       font-size: 13px;
     }
@@ -445,6 +880,9 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
       width: 320px;
       height: auto;
       box-shadow: var(--shadow);
+    }
+    .float .video p {
+      font-size: 14px;
     }
     .float .stage,
     .nov .stage {
@@ -463,62 +901,29 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
       overflow: auto;
     }
     .active > p {
-      font-size: 24px;
+      font-size: 26px;
       line-height: 1.4;
       flex: 1;
-      max-width: 48ch;
+      max-width: 46ch;
     }
-    .chip {
-      --c: var(--spk0);
-      display: inline-block;
-      border: 1px solid var(--c);
-      border-radius: 10px;
-      background: var(--card);
-      color: var(--c);
-      padding: 3px 8px;
-      font-size: 12px;
-      line-height: 1.2;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .chip.s1 {
-      --c: var(--spk1);
-    }
-    .seg {
-      display: inline-flex;
-      border: 1px solid var(--rule);
-      border-radius: 8px;
-      background: var(--card);
+    .tape {
+      position: relative;
       overflow: hidden;
     }
-    .seg button {
-      min-height: 34px;
-      border: 0;
-      background: none;
-      padding: 5px 14px;
-      color: var(--graphite);
-    }
-    .seg button + button {
-      border-left: 1px solid var(--rule);
-    }
-    .seg button:hover {
-      color: var(--ink);
-    }
-    .seg [aria-selected='true'] {
-      background: var(--tape-soft);
-      color: var(--ink);
-      font-weight: 600;
-    }
     .views {
-      flex: 1 0 240px;
+      flex: 1 0 250px;
       display: flex;
       flex-direction: column;
-      min-height: 240px;
+      min-height: 250px;
+    }
+    .editor > .views {
+      flex: 1 0 250px;
     }
     .vbody {
       flex: 1;
       overflow: auto;
       min-height: 0;
+      flex-basis: 0;
     }
     .script {
       padding: 14px 20px 24px;
@@ -529,7 +934,10 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
       font-size: 20px;
       line-height: 1.45;
       max-width: 75ch;
-      margin-top: 4px;
+      margin-top: 3px;
+    }
+    .chip-btn {
+      cursor: pointer;
     }
     .w {
       border-radius: 3px;
@@ -544,14 +952,104 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
       background: var(--tape);
       color: var(--on-tape);
     }
-    .timeline-wrap {
-      overflow-x: auto;
-      height: 100%;
+    .w.sel {
+      background: var(--tape-soft);
+      outline: 1px solid var(--tape);
     }
-    .timeline-inner {
+    .tent {
+      color: var(--graphite);
+    }
+    .lanes {
       position: relative;
-      height: 160px;
-      min-width: 100%;
+      min-width: 1120px;
+    }
+    .lanes .scale {
+      position: relative;
+      height: 22px;
+      margin-left: 120px;
+    }
+    .lanes .scale small {
+      position: absolute;
+      padding-left: 5px;
+      font-size: 12px;
+      color: var(--graphite);
+    }
+    .lane {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      border-top: 1px solid var(--rule);
+      align-items: center;
+    }
+    .lane > .chip {
+      justify-self: start;
+      margin-left: 14px;
+    }
+    .lane > div {
+      position: relative;
+      overflow: hidden;
+      height: 80px;
+    }
+    .clip {
+      --c: var(--spk0);
+      position: absolute;
+      top: 6px;
+      bottom: 6px;
+      padding: 0;
+      border: 1px solid var(--c);
+      border-radius: 8px;
+      background: var(--card);
+      color: var(--ink);
+      overflow: hidden;
+      text-align: left;
+      font-size: 13px;
+    }
+    .clip.s1 {
+      --c: var(--spk1);
+    }
+    .clip.s2 {
+      --c: var(--spk2);
+    }
+    .clip.s3 {
+      --c: var(--spk3);
+    }
+    .clip.s4 {
+      --c: var(--spk4);
+    }
+    .clip.s5 {
+      --c: var(--spk5);
+    }
+    .clip.on {
+      background: var(--tape-soft);
+      outline: 1px solid var(--c);
+    }
+    .clip svg {
+      display: block;
+      width: 100%;
+      height: 38px;
+    }
+    .clip span {
+      display: block;
+      padding: 0 7px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .words {
+      position: relative;
+      height: 144px;
+    }
+    .words .w {
+      position: absolute;
+      white-space: nowrap;
+      font-size: 15px;
+      margin: 0;
+    }
+    .words i {
+      position: absolute;
+      top: 0;
+      height: 3px;
+      border-radius: 2px;
+      background: var(--c);
     }
     .head-line {
       position: absolute;
@@ -562,98 +1060,22 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
       z-index: 2;
       pointer-events: none;
     }
-    .t-word {
-      position: absolute;
-      border: 1px solid var(--rule);
-      border-radius: 4px;
-      background: var(--card);
-      padding: 2px 6px;
-      font-size: 13px;
-      white-space: nowrap;
-    }
-    .t-word.now {
-      background: var(--tape);
-      border-color: var(--tape);
-      color: var(--on-tape);
-    }
-    .lanes {
-      min-width: 720px;
-    }
-    .lane {
-      display: grid;
-      grid-template-columns: 140px 1fr;
-      border-top: 1px solid var(--rule);
-      align-items: center;
-      padding: 6px 12px;
-      gap: 12px;
-    }
-    .spk-input {
-      min-height: 32px;
-      padding: 4px 8px;
-      font-size: 13px;
-    }
-    .lane-body {
-      position: relative;
-      height: 52px;
-      background: var(--paper);
-      border-radius: 6px;
-    }
-    .clip {
-      --c: var(--spk0);
-      position: absolute;
-      top: 6px;
-      bottom: 6px;
-      padding: 0 6px;
-      border: 1px solid var(--c);
-      border-radius: 6px;
-      background: var(--card);
-      color: var(--ink);
-      overflow: hidden;
-      text-align: left;
-      font-size: 12px;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-    }
-    .clip.s1 {
-      --c: var(--spk1);
-    }
-    .tent {
-      color: var(--graphite);
-    }
-    .btn.record {
-      min-width: 96px;
-      font-weight: 650;
-    }
-    .btn.record:not(.stop)::before {
-      content: '';
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: var(--signal);
-    }
-    .btn.stop::before {
-      content: '';
-      width: 9px;
-      height: 9px;
-      border-radius: 2px;
-      background: currentColor;
-    }
-    .clock {
-      font-size: 20px;
-      font-weight: 650;
-    }
     .level {
       display: flex;
       gap: 3px;
     }
     .level i {
       width: 5px;
-      height: 18px;
+      height: 20px;
       border-radius: 2px;
       background: var(--rule);
     }
     .level i.on {
       background: var(--ok);
+    }
+    .clock {
+      font-size: 24px;
+      font-weight: 650;
     }
     @media (max-width: 860px) {
       .stage {
@@ -664,23 +1086,120 @@ import { LiveSource, SpeechSessionService } from '../services/speech-session.ser
         width: 100%;
         height: auto;
       }
+      .video p {
+        font-size: 15px;
+      }
+      .active > p {
+        font-size: 22px;
+      }
       .float .video {
         width: min(240px, 60vw);
         right: 14px;
       }
+      .views {
+        min-height: 340px;
+      }
     }
   `,
 })
-export class EditorComponent {
+export class EditorComponent implements OnInit {
+  protected readonly Math = Math;
   protected readonly session = inject(MediaSessionService);
   protected readonly speech = inject(SpeechSessionService);
+  protected readonly store = inject(SessionStore);
+  protected readonly translator = inject(LanguageClient);
+  protected readonly packages = inject(PackageClient);
   private readonly platform = inject(PLATFORM_ADAPTER);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('mediaEl') private mediaEl?: ElementRef<HTMLMediaElement>;
+  @ViewChild('viewsCard') private viewsCard?: ElementRef<HTMLElement>;
   protected readonly view = signal<EditorView>('script');
   protected readonly liveSource = signal<LiveSource>('mic');
+  protected readonly selectedDeviceId = signal('');
+  protected readonly copied = signal(false);
+  protected readonly openMenu = signal<'options' | 'translate' | 'export' | null>(null);
+  protected readonly selectionRange = signal<{ start: number; end: number } | null>(null);
+  protected readonly translations = signal<Record<number, string>>({});
   protected readonly levelBars = Array.from({ length: 16 }, (_, i) => i);
+
+  private anchorWordId: number | null = null;
+
+  protected readonly modelDownloading = computed(() => {
+    const prog = this.packages.progress();
+    for (const k of ['q4', 'large-q4']) {
+      const p = prog[k];
+      if (p) {
+        return {
+          pct: p.total ? Math.round((p.got / p.total) * 100) : 0,
+          gotMb: Math.round(p.got / 1e6),
+          totalMb: Math.round(p.total / 1e6),
+        };
+      }
+    }
+    return null;
+  });
+
+  protected readonly activeCue = computed<SubtitleCue | null>(() => {
+    const cues = this.session.cues();
+    if (!cues.length) return null;
+    const t = this.session.currentTime();
+    for (const c of cues) {
+      if (t >= c.start && t <= c.end) return c;
+    }
+    for (let i = cues.length - 1; i >= 0; i--) {
+      if (cues[i].start <= t) return cues[i];
+    }
+    return cues[0];
+  });
+
+  protected readonly activeCueWords = computed(() => {
+    const cue = this.activeCue();
+    if (!cue) return [];
+    return this.session
+      .words()
+      .filter((w) => w.start >= cue.start - 1e-3 && w.end <= cue.end + 1e-3);
+  });
+
+  protected readonly timelineWindow = computed(() => {
+    const dur = Math.max(20, this.session.duration() || 20);
+    const span = Math.min(dur, 20);
+    const center = this.session.currentTime();
+    const from = Math.max(0, Math.min(dur - span, center - span * 0.4));
+    return { from, to: from + span };
+  });
+
+  protected readonly timelineWords = computed(() => {
+    const { from, to } = this.timelineWindow();
+    return this.session.words().filter((w) => w.end >= from && w.start <= to);
+  });
+
+  protected readonly tracksWindow = computed(() => {
+    const dur = Math.max(58, this.session.duration() || 58);
+    const span = Math.min(dur, 58);
+    const center = this.session.currentTime();
+    const from = Math.max(0, Math.min(dur - span, center - span * 0.5));
+    return { from, to: from + span };
+  });
+
+  /** Subtitle-sized clips for the visible part of Tracks. */
+  protected readonly trackClips = computed<TranscriptTurn[]>(() => {
+    const { from, to } = this.tracksWindow();
+    const cues = this.session.cues().filter((c) => c.end >= from && c.start <= to);
+    if (!cues.length) return [];
+    const first = cues[0].start;
+    const last = cues[cues.length - 1].end;
+    const words = this.session.words().filter((w) => w.end >= first && w.start <= last);
+    return cues
+      .map((c) => {
+        const own = words.filter(
+          (w) => w.speaker === c.speaker && w.start >= c.start - 1e-3 && w.end <= c.end + 1e-3,
+        );
+        return { ...c, id: own[0]?.id ?? -1, words: own };
+      })
+      .filter((c) => c.words.length > 0);
+  });
 
   constructor() {
     this.session.seek$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((time) => {
@@ -689,6 +1208,61 @@ export class EditorComponent {
         el.currentTime = time;
       }
     });
+    effect(() => {
+      const activeId = this.activeWordId();
+      if (activeId >= 0 && typeof document !== 'undefined') {
+        const el = document.querySelector('.script .w.now');
+        el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+  }
+
+  ngOnInit(): void {
+    void this.speech.refreshAudioInputs().then(() => {
+      const mics = this.speech.audioInputs();
+      if (mics.length > 0 && !this.selectedDeviceId()) {
+        this.selectedDeviceId.set(mics[0].deviceId);
+      }
+    });
+  }
+
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    if (this.openMenu() !== null) {
+      this.openMenu.set(null);
+    }
+  }
+
+  protected toggleMenu(which: 'options' | 'translate' | 'export', event: MouseEvent): void {
+    event.stopPropagation();
+    this.openMenu.update((cur) => (cur === which ? null : which));
+  }
+
+  protected optionsSummary(): string {
+    const langMap: Record<string, string> = {
+      auto: 'Detect language',
+      en: 'English',
+      es: 'Spanish',
+      fr: 'French',
+      de: 'German',
+      it: 'Italian',
+      pt: 'Portuguese',
+      zh: 'Chinese',
+      ja: 'Japanese',
+    };
+    const lang = langMap[this.session.language()] ?? this.session.language();
+    return this.session.speakersEnabled() ? `${lang}, speakers` : lang;
+  }
+
+  protected errorHeadline(): string {
+    if (this.session.isPartial() && this.session.words().length > 0) {
+      return `Transcription stopped at ${this.formatClock(this.speech.completedSeconds())}`;
+    }
+    return 'Transcription stopped';
+  }
+
+  protected selectedSourceValue(): string {
+    return this.liveSource() === 'tab' ? 'tab:' : `mic:${this.selectedDeviceId()}`;
   }
 
   protected activeWordId(): number {
@@ -740,44 +1314,90 @@ export class EditorComponent {
     }
   }
 
-  protected playheadPercent(): number {
+  protected winX(t: number, win: { from: number; to: number }): number {
+    const span = Math.max(0.1, win.to - win.from);
+    return Math.max(-5, Math.min(105, ((t - win.from) / span) * 100));
+  }
+
+  protected windowTicks(
+    from: number,
+    to: number,
+  ): Array<{ time: number; pct: number; label: string }> {
+    const span = Math.max(1, to - from);
+    const gap = span > 30 ? 10 : 5;
+    const first = Math.ceil(from / gap);
+    const count = Math.max(0, Math.ceil(to / gap) - first);
+    return Array.from({ length: count }, (_, i) => (first + i) * gap).map((t) => ({
+      time: t,
+      pct: ((t - from) / span) * 100,
+      label: this.formatClock(t),
+    }));
+  }
+
+  /** Not clamped: a clip cut by the window edge keeps its real width and waveform scale. */
+  protected clipX(t: number, win: { from: number; to: number }): number {
+    return ((t - win.from) / Math.max(0.1, win.to - win.from)) * 100;
+  }
+
+  protected clipsForSpeaker(speakerIndex: number): TranscriptTurn[] {
+    return this.trackClips().filter((c) => c.speaker === speakerIndex);
+  }
+
+  protected clipWavePath(turn: TranscriptTurn): string {
+    const peaks = this.session.waveformPeaks();
     const dur = this.session.duration();
-    return dur > 0 ? Math.min(100, (this.session.currentTime() / dur) * 100) : 0;
-  }
-
-  protected timelineWidth(): number {
-    return Math.max(960, Math.round(this.session.duration() * 48));
-  }
-
-  protected wordLeft(time: number): number {
-    const dur = this.session.duration();
-    return dur > 0 ? (time / dur) * 100 : 0;
-  }
-
-  protected turnWidth(turn: TranscriptTurn): number {
-    const dur = this.session.duration();
-    if (!dur || dur <= 0) return 5;
-    return Math.max(2, ((turn.end - turn.start) / dur) * 100);
-  }
-
-  protected turnsForSpeaker(speakerIndex: number): TranscriptTurn[] {
-    return this.session.turns().filter((t) => t.speaker === speakerIndex);
+    const n = Math.max(3, Math.round((turn.end - turn.start) * 5));
+    let d = '';
+    for (let i = 0; i < n; i++) {
+      const ratio = (i + 0.5) / n;
+      const t = turn.start + ratio * (turn.end - turn.start);
+      let amp = 0.35;
+      if (peaks && peaks.length > 0 && dur > 0) {
+        const idx = Math.min(peaks.length - 1, Math.max(0, Math.floor((t / dur) * peaks.length)));
+        amp = peaks[idx];
+      }
+      const h = Math.max(1.5, amp * 26);
+      const x = ((i + 0.5) / n) * 1000;
+      d += `M${x.toFixed(1)} ${(30 - h).toFixed(1)}v${(2 * h).toFixed(1)}`;
+    }
+    return d;
   }
 
   protected turnText(turn: TranscriptTurn): string {
     return turn.words.map((w) => w.text).join(' ');
   }
 
-  protected onRenameSpeaker(index: number, event: Event): void {
-    this.session.renameSpeaker(index, (event.target as HTMLInputElement).value);
+  protected promptRenameSpeaker(index: number): void {
+    if (typeof window === 'undefined') return;
+    const current = this.session.speakerName(index);
+    const next = window.prompt('Speaker name:', current);
+    if (next && next.trim()) {
+      this.session.ensureSpeakerCount(index + 1);
+      this.session.renameSpeaker(index, next.trim());
+    }
   }
 
-  protected cycleTurnSpeaker(turn: TranscriptTurn): void {
-    const count = Math.max(1, this.session.speakers().length);
-    this.session.reassignTurnSpeaker(turn, (turn.speaker + 1) % count);
+  protected onClipClick(turn: TranscriptTurn, event: MouseEvent): void {
+    if (event.shiftKey) {
+      const count = Math.max(2, this.session.speakers().length);
+      this.session.ensureSpeakerCount(count);
+      this.session.reassignTurnSpeaker(turn, (turn.speaker + 1) % count);
+      return;
+    }
+    this.session.seek(turn.start);
+  }
+
+  protected onTabKeydown(event: KeyboardEvent, current: EditorView): void {
+    const order: EditorView[] = ['script', 'timeline', 'tracks'];
+    const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = order[(order.indexOf(current) + step + order.length) % order.length];
+    this.view.set(next);
   }
 
   protected async exportSrt(): Promise<void> {
+    this.openMenu.set(null);
     const base = (this.session.mediaName() ?? 'transcript').replace(/\.[^.]+$/, '');
     await this.platform.save({
       filename: `${base}.srt`,
@@ -787,6 +1407,7 @@ export class EditorComponent {
   }
 
   protected async exportJson(): Promise<void> {
+    this.openMenu.set(null);
     const base = (this.session.mediaName() ?? 'transcript').replace(/\.[^.]+$/, '');
     await this.platform.save({
       filename: `${base}.json`,
@@ -795,15 +1416,130 @@ export class EditorComponent {
     });
   }
 
-  protected formatTime(seconds: number): string {
+  protected formatClock(seconds: number): string {
     const s = Math.max(0, Math.floor(seconds));
     const m = Math.floor(s / 60);
     const r = s % 60;
     return `${m}:${String(r).padStart(2, '0')}`;
   }
 
+  protected formatCueTime(seconds: number): string {
+    const s = Math.max(0, seconds);
+    const m = Math.floor(s / 60);
+    const r = (s % 60).toFixed(1).padStart(4, '0');
+    return `${m}:${r}`;
+  }
+
+  protected formatDurationMeta(seconds: number): string {
+    if (!seconds || seconds <= 0) return '0:00';
+    if (this.session.mode() === 'live') return this.formatClock(seconds);
+    if (seconds >= 60) {
+      const mins = seconds / 60;
+      return mins >= 10 ? `${Math.round(mins)} min` : `${mins.toFixed(1)} min`;
+    }
+    return `${Math.round(seconds)} s`;
+  }
+
   protected onLiveSourceChange(event: Event): void {
-    this.liveSource.set((event.target as HTMLSelectElement).value as LiveSource);
+    const raw = (event.target as HTMLSelectElement).value;
+    if (raw.startsWith('tab:')) {
+      this.liveSource.set('tab');
+      this.selectedDeviceId.set('');
+    } else {
+      this.liveSource.set('mic');
+      this.selectedDeviceId.set(raw.slice(4));
+    }
+  }
+
+  protected onLanguageChange(event: Event): void {
+    this.session.language.set((event.target as HTMLSelectElement).value);
+  }
+
+  protected onStyleChange(event: Event): void {
+    this.session.style.set((event.target as HTMLSelectElement).value as 'verbatim' | 'clean');
+  }
+
+  protected onSpeakersToggle(event: Event): void {
+    this.session.speakersEnabled.set((event.target as HTMLInputElement).checked);
+  }
+
+  protected onSkipPausesChange(event: Event): void {
+    this.session.skipPauses.set((event.target as HTMLInputElement).checked);
+  }
+
+  protected onWordClick(id: number, start: number, event: MouseEvent): void {
+    if (event.shiftKey && this.anchorWordId !== null) {
+      this.selectionRange.set({
+        start: Math.min(this.anchorWordId, id),
+        end: Math.max(this.anchorWordId, id),
+      });
+      return;
+    }
+    this.anchorWordId = id;
+    this.selectionRange.set(null);
+    this.session.seek(start);
+  }
+
+  protected isWordSelected(id: number): boolean {
+    const r = this.selectionRange();
+    return r !== null && id >= r.start && id <= r.end;
+  }
+
+  protected assignSelection(speakerIndex: number): void {
+    const r = this.selectionRange();
+    if (!r) return;
+    this.session.assignWordRangeSpeaker(r.start, r.end, speakerIndex);
+    this.selectionRange.set(null);
+  }
+
+  protected assignSelectionNew(): void {
+    const newIdx = this.session.addSpeaker();
+    this.assignSelection(newIdx);
+  }
+
+  protected async copyText(): Promise<void> {
+    this.openMenu.set(null);
+    const text = this.session
+      .turns()
+      .map((t) => `${this.session.speakerName(t.speaker)}: ${this.turnText(t)}`)
+      .join('\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 1500);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  protected toggleFullscreen(): void {
+    const el = this.viewsCard?.nativeElement;
+    if (!el || typeof document === 'undefined') return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void el.requestFullscreen?.();
+    }
+  }
+
+  protected async translateTo(to: string): Promise<void> {
+    this.openMenu.set(null);
+    if (!to) {
+      this.translations.set({});
+      return;
+    }
+    const from = this.session.language() === 'auto' ? 'en' : this.session.language();
+    const next: Record<number, string> = {};
+    for (const turn of this.session.turns()) {
+      const translated = await this.translator.translate(this.turnText(turn), from, to);
+      if (translated) next[turn.id] = translated;
+    }
+    this.translations.set(next);
+  }
+
+  protected retranscribeFromMenu(): void {
+    this.openMenu.set(null);
+    this.transcribeFile();
   }
 
   protected transcribeFile(): void {
@@ -820,22 +1556,61 @@ export class EditorComponent {
     }
   }
 
+  protected cancelAndReset(): void {
+    this.speech.cancel();
+  }
+
   protected startLive(): void {
-    void this.speech.startLive(this.liveSource());
+    void this.speech.startLive(this.liveSource(), this.selectedDeviceId() || undefined);
+  }
+
+  protected async keepLiveRecording(): Promise<void> {
+    const key = this.session.activeKey();
+    this.session.pendingLiveDecision.set(false);
+    this.session.mode.set('saved');
+    if (key) {
+      const doc = await this.store.loadTranscript(key);
+      if (doc) {
+        await this.store.saveTranscript(
+          {
+            key: doc.key,
+            name: doc.name,
+            model: doc.model,
+            language: doc.language,
+            complete: doc.complete,
+            durationSec: doc.durationSec,
+            isLive: true,
+            undecidedLive: false,
+          },
+          doc.words,
+          doc.speakers,
+          { audioBlob: doc.audioBlob, peaks: doc.peaks },
+        );
+      }
+    }
+  }
+
+  protected async discardLiveRecording(): Promise<void> {
+    const key = this.session.activeKey();
+    this.session.pendingLiveDecision.set(false);
+    if (key) {
+      await this.store.deleteTranscript(key);
+    }
+    await this.router.navigateByUrl('/home');
   }
 
   protected transcribePercent(): number {
-    const total = this.speech.totalSeconds();
+    const total = this.speech.totalSeconds() || this.session.duration();
     if (!total || total <= 0) return 0;
     return Math.min(100, Math.round((this.speech.completedSeconds() / total) * 100));
   }
 
-  protected jumpTurn(delta: number): void {
-    const turns = this.session.turns();
-    if (!turns.length) return;
-    const current = this.session.activeTurn();
-    const idx = current ? turns.findIndex((t) => t.id === current.id) : 0;
-    const next = Math.min(turns.length - 1, Math.max(0, idx + delta));
-    this.session.seek(turns[next].start);
+  protected jumpCue(delta: number): void {
+    const cues = this.session.cues();
+    if (!cues.length) return;
+    const current = this.activeCue();
+    const idx = current ? cues.findIndex((c) => c.start === current.start) : 0;
+    const next = Math.min(cues.length - 1, Math.max(0, idx + delta));
+    this.session.seek(cues[next].start);
   }
 }

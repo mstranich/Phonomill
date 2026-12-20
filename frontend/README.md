@@ -13,7 +13,7 @@ npm test -- --watch=false
 
 Both builds emit offline static bundles without requiring Node.js at runtime:
 
-- **Browser** (served by FastAPI at `/app/`):
+- **Browser** (served by FastAPI at `/`):
   ```powershell
   npm run build:browser
   ```

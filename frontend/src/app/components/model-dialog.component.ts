@@ -1,0 +1,319 @@
+import { A11yModule } from '@angular/cdk/a11y';
+import { Component, ElementRef, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { EngineClient } from '../services/engine-client.service';
+import { PackageClient } from '../services/package-client.service';
+
+@Component({
+  selector: 'app-model-dialog',
+  standalone: true,
+  imports: [FormsModule, A11yModule],
+  template: `
+    <dialog #dlg aria-labelledby="dt" (cancel)="onCancel($event)" (click)="onBackdropClick($event)">
+      @if (engine.dialogOpen()) {
+        <div class="dbody" cdkTrapFocus>
+          <h1 id="dt" style="font-size: 20px">Speech model</h1>
+
+          @if (engine.error()) {
+            <div class="card pad alert" role="alert">
+              <b class="err">{{ errorHeadline() }}</b>
+              <br />
+              <small>
+                Your choices are still here. Free some memory and try again, or use the CPU.
+              </small>
+            </div>
+          }
+
+          @if (activeDownload(); as dl) {
+            <div class="card pad" style="display: grid; gap: 8px">
+              <b>Downloading {{ modelLabel(dl.key) }}</b>
+              <div
+                class="bar"
+                role="progressbar"
+                [attr.aria-valuenow]="dl.pct"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-label="Progress"
+              >
+                <i [style.width.%]="dl.pct"></i>
+              </div>
+              <small>
+                {{ dl.gotLabel }} of {{ dl.totalLabel }}. You can close this window and keep
+                working.
+                @if (engine.engine()?.loaded; as ld) {
+                  {{ modelLabel(ld.model ?? 'q4') }} stays loaded until this finishes.
+                }
+              </small>
+            </div>
+          }
+
+          <fieldset [disabled]="!!activeDownload()">
+            <legend>Model</legend>
+            <label class="opt">
+              <input type="radio" name="m" value="q4" [(ngModel)]="draftModel" />
+              <span>
+                <b>Nano</b>
+                <small>Faster and lighter</small>
+              </span>
+              <small>{{ modelSide('q4', '522 MB') }}</small>
+            </label>
+            <label class="opt">
+              <input type="radio" name="m" value="large-q4" [(ngModel)]="draftModel" />
+              <span>
+                <b>Cohere Transcribe 2B</b>
+                <small>More accurate and slower</small>
+              </span>
+              <small>{{ modelSide('large-q4', '2.5 GB') }}</small>
+            </label>
+          </fieldset>
+
+          <fieldset [disabled]="!!activeDownload()">
+            <legend>Run on</legend>
+            <label class="opt">
+              <input type="radio" name="d" value="cpu" [(ngModel)]="draftDevice" />
+              <span>
+                <b>CPU</b>
+                <small>Works on every computer and uses RAM</small>
+              </span>
+              <small></small>
+            </label>
+            <label class="opt">
+              <input
+                type="radio"
+                name="d"
+                value="cuda"
+                [disabled]="!hasGpu()"
+                [(ngModel)]="draftDevice"
+              />
+              <span>
+                <b>GPU</b>
+                <small>{{
+                  hasGpu() ? 'Faster, uses NVIDIA memory' : 'No NVIDIA GPU detected'
+                }}</small>
+              </span>
+              <small></small>
+            </label>
+          </fieldset>
+
+          @if (draftDevice === 'cuda' && hasGpu()) {
+            <fieldset [disabled]="!!activeDownload()">
+              <legend>GPU options</legend>
+              <label class="row">
+                <span class="fill">Encoder precision</span>
+                <select aria-label="Encoder precision" [(ngModel)]="draftHalf" name="half">
+                  <option [ngValue]="true">Half (fp16)</option>
+                  <option [ngValue]="false">Full (fp32)</option>
+                </select>
+              </label>
+              <label class="row">
+                <span class="fill">Decoder</span>
+                <select aria-label="Decoder" [(ngModel)]="draftDecoderGpu" name="decoderGpu">
+                  <option [ngValue]="true">GPU</option>
+                  <option [ngValue]="false">CPU</option>
+                </select>
+              </label>
+            </fieldset>
+          }
+
+          <label class="row">
+            <span class="fill"><b>Unload when idle</b></span>
+            <select aria-label="Unload when idle" [(ngModel)]="draftIdle" name="idle">
+              <option [ngValue]="600">After 10 minutes</option>
+              <option [ngValue]="1">Immediately</option>
+              <option [ngValue]="0">Never</option>
+              @if (draftIdle !== 600 && draftIdle !== 1 && draftIdle !== 0) {
+                <option [ngValue]="draftIdle">After {{ draftIdle }} s</option>
+              }
+            </select>
+          </label>
+
+          <small>{{ runningSummary() }}</small>
+        </div>
+
+        <div class="dfoot">
+          @if (activeDownload()) {
+            <button type="button" class="btn" (click)="close()">Close</button>
+          } @else if (engine.error() && draftDevice === 'cuda') {
+            <button type="button" class="btn" (click)="close()">Close</button>
+            <button type="button" class="btn" [disabled]="engine.busy()" (click)="applyAndLoad()">
+              Try GPU again
+            </button>
+            <button type="button" class="btn primary" [disabled]="engine.busy()" (click)="useCpu()">
+              Use the CPU
+            </button>
+          } @else {
+            <button type="button" class="btn" (click)="close()">Cancel</button>
+            <button
+              type="button"
+              class="btn"
+              [disabled]="!engine.engine()?.loaded || engine.busy()"
+              (click)="unload()"
+            >
+              Unload
+            </button>
+            <button
+              type="button"
+              class="btn primary"
+              [disabled]="engine.busy()"
+              (click)="applyAndLoad()"
+            >
+              {{ engine.busy() ? 'Loading…' : 'Apply and load' }}
+            </button>
+          }
+        </div>
+      }
+    </dialog>
+  `,
+})
+export class ModelDialogComponent {
+  protected readonly engine = inject(EngineClient);
+  protected readonly packages = inject(PackageClient);
+
+  @ViewChild('dlg', { static: true }) private dlgRef!: ElementRef<HTMLDialogElement>;
+
+  protected draftModel = 'q4';
+  protected draftDevice = 'cpu';
+  protected draftHalf = true;
+  protected draftDecoderGpu = true;
+  protected draftIdle = 600;
+  private triggerEl: HTMLElement | null = null;
+
+  protected readonly hasGpu = computed(() => Boolean(this.engine.usage()?.gpu));
+
+  protected readonly activeDownload = computed(() => {
+    const prog = this.packages.progress();
+    for (const key of ['q4', 'large-q4']) {
+      const p = prog[key];
+      if (p) {
+        const pct = p.total > 0 ? Math.min(100, Math.round((p.got / p.total) * 100)) : 0;
+        return {
+          key,
+          pct,
+          gotLabel: this.fmtSize(p.got, p.total),
+          totalLabel: this.fmtTotal(p.total),
+        };
+      }
+    }
+    return null;
+  });
+
+  protected readonly errorHeadline = computed(() => {
+    const err = this.engine.error() ?? '';
+    if (/memory|vram|oom/i.test(err)) return 'The GPU ran out of memory';
+    return err || 'Could not load speech model';
+  });
+
+  protected readonly runningSummary = computed(() => {
+    const st = this.engine.engine();
+    if (!st?.loaded) return 'No model is loaded.';
+    const label = this.modelLabel(st.loaded.model ?? 'q4');
+    const dev = (st.loaded.device ?? 'cpu').toUpperCase() === 'CUDA' ? 'GPU' : 'CPU';
+    const ram = st.rss ? `, ${this.fmtBytes(st.rss)} of RAM` : '';
+    return `Now running: ${label} on the ${dev}${ram}.`;
+  });
+
+  constructor() {
+    effect(() => {
+      const open = this.engine.dialogOpen();
+      const dlg = this.dlgRef?.nativeElement;
+      if (!dlg) return;
+      if (open) {
+        this.triggerEl =
+          typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        this.syncDraft();
+        void this.packages.refresh();
+        if (!dlg.open) {
+          if (typeof dlg.showModal === 'function') {
+            dlg.showModal();
+          } else {
+            dlg.setAttribute('open', '');
+          }
+        }
+      } else if (dlg.open) {
+        dlg.close();
+        this.triggerEl?.focus();
+        this.triggerEl = null;
+      }
+    });
+  }
+
+  protected syncDraft(): void {
+    const st = this.engine.engine();
+    const src = st?.loaded ?? st?.selected;
+    this.draftModel = src?.model === 'large-q4' ? 'large-q4' : 'q4';
+    const isGpu = Boolean(src?.gpu ?? src?.device === 'cuda');
+    this.draftDevice = isGpu && this.hasGpu() ? 'cuda' : 'cpu';
+    this.draftHalf = src?.half != null ? Boolean(src.half) : true;
+    this.draftDecoderGpu = src?.decoderGpu != null ? Boolean(src.decoderGpu) : true;
+    this.draftIdle = st?.idleSeconds ?? 600;
+  }
+
+  protected modelLabel(key: string): string {
+    return key === 'large-q4' ? 'Cohere Transcribe 2B' : 'Nano';
+  }
+
+  protected modelSide(key: string, fallbackSize: string): string {
+    if (this.packages.progress()[key]) return 'Downloading';
+    const info = this.packages.inventory()[key];
+    if (!info || !info.size) return `${fallbackSize} to download`;
+    const sizeStr = this.fmtTotal(info.size);
+    return info.have >= info.size ? `${sizeStr}, installed` : `${sizeStr} to download`;
+  }
+
+  protected async applyAndLoad(): Promise<void> {
+    const info = this.packages.inventory()[this.draftModel];
+    if (info && info.size > 0 && info.have < info.size) {
+      const ok = await this.packages.download(this.draftModel);
+      if (!ok) return;
+    }
+    const useGpu = this.draftDevice === 'cuda';
+    const ok = await this.engine.load({
+      model: this.draftModel,
+      gpu: useGpu,
+      half: useGpu ? this.draftHalf : false,
+      decoderGpu: useGpu ? this.draftDecoderGpu : false,
+      idleSeconds: Math.max(0, Number(this.draftIdle) || 0),
+    });
+    if (ok) {
+      this.close();
+    }
+  }
+
+  protected async useCpu(): Promise<void> {
+    this.draftDevice = 'cpu';
+    await this.applyAndLoad();
+  }
+
+  protected async unload(): Promise<void> {
+    await this.engine.unload();
+  }
+
+  protected close(): void {
+    this.engine.closeModelDialog();
+  }
+
+  protected onCancel(event: Event): void {
+    event.preventDefault();
+    this.close();
+  }
+
+  protected onBackdropClick(event: MouseEvent): void {
+    if (event.target === this.dlgRef.nativeElement) {
+      this.close();
+    }
+  }
+
+  private fmtTotal(bytes: number): string {
+    return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+  }
+
+  private fmtSize(got: number, total: number): string {
+    return total >= 1e9 ? `${(got / 1e9).toFixed(1)}` : `${Math.round(got / 1e6)}`;
+  }
+
+  private fmtBytes(bytes: number): string {
+    return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+  }
+}

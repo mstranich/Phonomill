@@ -2,7 +2,9 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { encodeWav16k, labelled, splitAudio } from '../utils/cues';
 import { decodeAudio } from '../utils/decode';
 import { EngineClient } from './engine-client.service';
+import { Diarizer, LanguageClient } from './language-client.service';
 import { MediaSessionService } from './media-session.service';
+import { PackageClient } from './package-client.service';
 import { SessionStore } from './session-store.service';
 
 export type SpeechState = 'idle' | 'connecting' | 'transcribing' | 'recording' | 'finalizing';
@@ -15,6 +17,14 @@ interface ServerEvent {
   start?: number;
   end?: number;
   words?: Array<{ text: string; start: number; end: number }>;
+  timing?: {
+    features?: number;
+    encoder?: number;
+    decoder?: number;
+    align?: number;
+    tokens?: number;
+  };
+  latencyMs?: number;
   message?: string;
 }
 
@@ -25,6 +35,8 @@ export class SpeechSessionService {
   private readonly session = inject(MediaSessionService);
   private readonly engine = inject(EngineClient);
   private readonly store = inject(SessionStore);
+  private readonly langClient = inject(LanguageClient);
+  private readonly packages = inject(PackageClient);
 
   readonly state = signal<SpeechState>('idle');
   readonly tentativeText = signal('');
@@ -33,9 +45,30 @@ export class SpeechSessionService {
   readonly totalSeconds = signal(0);
   readonly elapsedSeconds = signal(0);
   readonly inputLevel = signal(0);
+  readonly audioInputs = signal<Array<{ deviceId: string; label: string }>>([]);
 
   readonly busy = computed(() => this.state() !== 'idle');
   readonly recording = computed(() => this.state() === 'recording');
+
+  async refreshAudioInputs(): Promise<void> {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      this.audioInputs.set(
+        devices
+          .filter((d) => d.kind === 'audioinput')
+          .map((d, i) => {
+            const raw = (d.label || `Microphone ${i + 1}`)
+              .replace(/^Default\s*-\s*/i, '')
+              .replace(/^Communications\s*-\s*/i, '');
+            const label = /^Microphone[:\s]/i.test(raw) ? raw : `Microphone: ${raw}`;
+            return { deviceId: d.deviceId, label };
+          }),
+      );
+    } catch {
+      this.audioInputs.set([]);
+    }
+  }
 
   private socket: WebSocket | null = null;
   private cancelled = false;
@@ -51,6 +84,43 @@ export class SpeechSessionService {
   private activeDocId = 0;
   private finalizePromise: Promise<void> | null = null;
   private resolveFinalize: (() => void) | null = null;
+  private liveDiarizer: Diarizer | null = null;
+  private liveSamplesCount = 0;
+  private livePeakTimer: ReturnType<typeof setInterval> | null = null;
+
+  private canDiarize(): boolean {
+    if (!this.session.speakersEnabled()) return false;
+    const v = this.packages.inventory()['voice'];
+    if (!v || !v.size) return true; // allow trying if inventory not yet fetched
+    return v.have >= v.size;
+  }
+
+  private sliceAudio(pcm: Float32Array, t0: number, t1: number): Float32Array {
+    const a = Math.max(0, Math.floor(t0 * TARGET_RATE));
+    const b = Math.min(pcm.length, Math.ceil(t1 * TARGET_RATE));
+    return b > a ? pcm.subarray(a, b) : new Float32Array(0);
+  }
+
+  private sliceLiveAudio(t0: number, t1: number): Float32Array {
+    const a = Math.max(0, Math.floor(t0 * TARGET_RATE));
+    const b = Math.min(this.liveSamplesCount, Math.ceil(t1 * TARGET_RATE));
+    if (b <= a) return new Float32Array(0);
+    const out = new Float32Array(b - a);
+    let offset = 0;
+    let cursor = 0;
+    for (const chunk of this.livePcmChunks) {
+      const cStart = cursor;
+      const cEnd = cursor + chunk.length;
+      cursor = cEnd;
+      if (cEnd <= a) continue;
+      if (cStart >= b) break;
+      const subStart = Math.max(0, a - cStart);
+      const subEnd = Math.min(chunk.length, b - cStart);
+      out.set(chunk.subarray(subStart, subEnd), offset);
+      offset += subEnd - subStart;
+    }
+    return out;
+  }
 
   async transcribeFile(file: File, resume = false): Promise<void> {
     if (this.busy()) return;
@@ -107,6 +177,8 @@ export class SpeechSessionService {
       this.socket = ws;
 
       const waitReady = this.waitForEvent(ws, (e) => e.type === 'ready' || e.type === 'error');
+      const lang = this.session.language();
+      const style = this.session.style();
       ws.send(
         JSON.stringify({
           type: 'start',
@@ -114,8 +186,9 @@ export class SpeechSessionService {
           gpu: opts.gpu,
           half: opts.half,
           decoderGpu: opts.decoderGpu,
+          language: lang === 'auto' ? null : lang,
           input: 'chunks',
-          mode: 'verbatim',
+          mode: style,
           timestamps: true,
           partial: true,
         }),
@@ -127,6 +200,18 @@ export class SpeechSessionService {
       }
 
       this.state.set('transcribing');
+      this.engine.rightNotice.set('Saving as it goes');
+      const runStartedAt = performance.now();
+      let accAudioSec = 0;
+      let accFeat = 0;
+      let accEnc = 0;
+      let accDec = 0;
+      let accAlign = 0;
+      let accTokens = 0;
+      const diarizer = this.canDiarize()
+        ? new Diarizer((slice) => this.langClient.embedVoice(slice))
+        : null;
+
       const allChunks = splitAudio(pcm, TARGET_RATE);
       const doneBlocks = resume ? this.session.completedBlocks() : [];
       const remaining = resume
@@ -151,15 +236,41 @@ export class SpeechSessionService {
 
         const offsetSec = chunk.start / TARGET_RATE;
         const endSec = (chunk.start + chunk.audio.length) / TARGET_RATE;
-        const done = this.waitForFinalForChunk(ws, offsetSec, endSec, seq, docId);
+        const done = this.waitForFinalForChunk(ws, offsetSec, endSec, seq, docId, diarizer, pcm);
         ws.send(chunk.audio.slice().buffer);
-        await done;
+        const finalMsg = await done;
         if (seq !== this.jobSeq || this.session.documentId() !== docId) return;
-        doneSec += chunk.audio.length / TARGET_RATE;
+        const chunkSec = chunk.audio.length / TARGET_RATE;
+        doneSec += chunkSec;
+        accAudioSec += chunkSec;
+        if (finalMsg?.timing) {
+          accFeat += finalMsg.timing.features ?? 0;
+          accEnc += finalMsg.timing.encoder ?? 0;
+          accDec += finalMsg.timing.decoder ?? 0;
+          accAlign += finalMsg.timing.align ?? 0;
+          accTokens += finalMsg.timing.tokens ?? 0;
+        }
+        const wallSec = Math.max(0.05, (performance.now() - runStartedAt) / 1000);
+        this.engine.lastTiming.set({
+          audioSec: accAudioSec,
+          wallSec,
+          featuresMs: accFeat,
+          encoderMs: accEnc,
+          decoderMs: accDec,
+          alignMs: accAlign,
+          tokens: accTokens,
+        });
         this.completedSeconds.set(Math.min(totalSec, doneSec));
         this.tentativeText.set('');
         void this.store.saveTranscript(
-          { key: saveKey, name: file.name, model: opts.model, complete: false },
+          {
+            key: saveKey,
+            name: file.name,
+            model: opts.model,
+            complete: false,
+            durationSec: totalSec,
+            stoppedAtSec: Math.min(totalSec, doneSec),
+          },
           this.session.words(),
           this.session.speakers(),
           { preserveComplete: true, peaks, completedBlocks: this.session.completedBlocks() },
@@ -172,8 +283,16 @@ export class SpeechSessionService {
         }
         const allDone = remaining.length === 0;
         this.session.isPartial.set(!allDone);
+        this.engine.rightNotice.set(allDone ? 'Project saved' : '');
         await this.store.saveTranscript(
-          { key: saveKey, name: file.name, model: opts.model, complete: allDone },
+          {
+            key: saveKey,
+            name: file.name,
+            model: opts.model,
+            complete: allDone,
+            durationSec: totalSec,
+            stoppedAtSec: allDone ? undefined : Math.min(totalSec, doneSec),
+          },
           this.session.words(),
           this.session.speakers(),
           { peaks, completedBlocks: this.session.completedBlocks() },
@@ -181,7 +300,17 @@ export class SpeechSessionService {
       }
     } catch (err) {
       if (!this.cancelled && seq === this.jobSeq) {
-        this.error.set(err instanceof Error ? err.message : 'Transcription disconnected');
+        this.engine.rightNotice.set('');
+        void this.engine.refresh();
+        const rawMsg = err instanceof Error ? err.message : 'Transcription disconnected';
+        this.error.set(
+          /lost|closed|connect/i.test(rawMsg)
+            ? 'The connection to the server was lost. Everything up to that point is saved.'
+            : rawMsg,
+        );
+        if (this.session.words().length > 0 || this.session.completedBlocks().length > 0) {
+          this.session.isPartial.set(true);
+        }
       }
     } finally {
       if (seq === this.jobSeq) {
@@ -192,7 +321,7 @@ export class SpeechSessionService {
     }
   }
 
-  async startLive(source: LiveSource = 'mic'): Promise<void> {
+  async startLive(source: LiveSource = 'mic', deviceId?: string): Promise<void> {
     if (this.busy()) return;
     const seq = ++this.jobSeq;
     const docId = this.session.documentId();
@@ -204,10 +333,16 @@ export class SpeechSessionService {
       this.resolveFinalize = resolve;
     });
     this.session.activeKey.set(this.activeSaveKey);
+    this.session.pendingLiveDecision.set(false);
     this.session.clearWords();
     this.session.currentTime.set(0);
     this.session.duration.set(0);
+    this.session.waveformPeaks.set(null);
     this.livePcmChunks = [];
+    this.liveSamplesCount = 0;
+    this.liveDiarizer = this.canDiarize()
+      ? new Diarizer((slice) => this.langClient.embedVoice(slice))
+      : null;
     this.error.set(null);
     this.tentativeText.set('');
     this.elapsedSeconds.set(0);
@@ -220,7 +355,9 @@ export class SpeechSessionService {
       if (source === 'tab') {
         stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
       } else {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+        });
       }
     } catch (err) {
       if (seq !== this.jobSeq) return;
@@ -281,6 +418,8 @@ export class SpeechSessionService {
         }
       };
 
+      const lang = this.session.language();
+      const style = this.session.style();
       ws.send(
         JSON.stringify({
           type: 'start',
@@ -288,8 +427,9 @@ export class SpeechSessionService {
           gpu: opts.gpu,
           half: opts.half,
           decoderGpu: opts.decoderGpu,
+          language: lang === 'auto' ? null : lang,
           input: 'live',
-          mode: 'verbatim',
+          mode: style,
           timestamps: true,
           partial: true,
         }),
@@ -297,10 +437,28 @@ export class SpeechSessionService {
 
       this.beginAudioStreaming(stream, ws);
       this.state.set('recording');
+      this.engine.rightNotice.set('');
+      void this.refreshAudioInputs();
       const startedAt = Date.now();
       this.elapsedTimer = setInterval(() => {
-        this.elapsedSeconds.set(Math.floor((Date.now() - startedAt) / 1000));
-      }, 500);
+        const elapsed = (Date.now() - startedAt) / 1000;
+        this.elapsedSeconds.set(Math.floor(elapsed));
+        if (this.liveSamplesCount > 0) {
+          const recDur = this.liveSamplesCount / TARGET_RATE;
+          this.session.duration.set(recDur);
+          this.session.currentTime.set(recDur);
+        }
+      }, 400);
+      this.livePeakTimer = setInterval(() => {
+        if (this.liveSamplesCount > 0) {
+          const recDur = this.liveSamplesCount / TARGET_RATE;
+          const full = this.sliceLiveAudio(0, recDur);
+          this.session.setWaveformFromPcm(
+            full,
+            Math.min(320, Math.max(40, Math.round(recDur * 8))),
+          );
+        }
+      }, 700);
     } catch (err) {
       if (seq === this.jobSeq) {
         this.cleanupCapture();
@@ -356,10 +514,47 @@ export class SpeechSessionService {
   private handleLiveEvent(msg: ServerEvent): void {
     if (msg.type === 'partial') {
       this.tentativeText.set(msg.text ?? '');
+      if (msg.latencyMs && msg.latencyMs > 0) {
+        this.engine.lastTiming.set({
+          audioSec: (msg.end ?? 1) - (msg.start ?? 0),
+          wallSec: msg.latencyMs / 1000,
+          featuresMs: msg.timing?.features ?? 0,
+          encoderMs: msg.timing?.encoder ?? 0,
+          decoderMs: msg.timing?.decoder ?? 0,
+          alignMs: msg.timing?.align ?? 0,
+          tokens: msg.timing?.tokens ?? 0,
+          liveUpdateSec: msg.latencyMs / 1000,
+        });
+      }
     } else if (msg.type === 'final') {
       this.tentativeText.set('');
       const words = this.extractWords(msg, 0);
-      this.session.appendWordsForDocument(this.activeDocId, words);
+      const docId = this.activeDocId;
+      const diarizer = this.liveDiarizer;
+      if (msg.latencyMs && msg.latencyMs > 0) {
+        this.engine.lastTiming.set({
+          audioSec: (msg.end ?? 1) - (msg.start ?? 0),
+          wallSec: msg.latencyMs / 1000,
+          featuresMs: msg.timing?.features ?? 0,
+          encoderMs: msg.timing?.encoder ?? 0,
+          decoderMs: msg.timing?.decoder ?? 0,
+          alignMs: msg.timing?.align ?? 0,
+          tokens: msg.timing?.tokens ?? 0,
+          liveUpdateSec: msg.latencyMs / 1000,
+        });
+      }
+      if (diarizer && words.length > 0) {
+        void diarizer
+          .labelWords(words, (t0, t1) => this.sliceLiveAudio(t0, t1))
+          .then(() => {
+            if (this.session.documentId() === docId) {
+              this.session.ensureSpeakerCount(diarizer.speakerCount());
+              this.session.appendWordsForDocument(docId, words);
+            }
+          });
+      } else {
+        this.session.appendWordsForDocument(docId, words);
+      }
     } else if (msg.type === 'error') {
       this.error.set(msg.message ?? 'Live transcription error');
     } else if (msg.type === 'done' || msg.type === 'cancelled') {
@@ -383,8 +578,10 @@ export class SpeechSessionService {
         pos += chunk.length;
       }
       this.livePcmChunks = [];
+      this.liveSamplesCount = 0;
       wavBlob = encodeWav16k(merged, TARGET_RATE);
       this.session.attachRecordedAudio(wavBlob, merged);
+      this.session.currentTime.set(0);
     }
 
     if (
@@ -392,6 +589,7 @@ export class SpeechSessionService {
       (this.session.words().length > 0 || Boolean(wavBlob)) &&
       this.session.documentId() === this.activeDocId
     ) {
+      this.session.pendingLiveDecision.set(true);
       const peaksArr = this.session.waveformPeaks();
       const peaks = peaksArr ? Array.from(peaksArr, (v) => Math.round(v * 1000) / 1000) : undefined;
       await this.store.saveTranscript(
@@ -400,6 +598,9 @@ export class SpeechSessionService {
           name: this.session.mediaName() ?? 'Live recording',
           model: this.activeModel,
           complete,
+          durationSec: this.session.duration(),
+          isLive: true,
+          undecidedLive: true,
         },
         this.session.words(),
         this.session.speakers(),
@@ -434,10 +635,19 @@ export class SpeechSessionService {
       if (outLen <= 0) return;
       const resampled = new Float32Array(outLen);
       for (let i = 0; i < outLen; i++) {
-        resampled[i] = input[Math.min(input.length - 1, Math.floor(i * ratio))];
+        const pos = i * ratio;
+        const idx = Math.floor(pos);
+        const frac = pos - idx;
+        const s0 = input[Math.min(input.length - 1, idx)];
+        const s1 = input[Math.min(input.length - 1, idx + 1)];
+        resampled[i] = s0 + (s1 - s0) * frac;
       }
       this.livePcmChunks.push(resampled);
-      ws.send(resampled.buffer);
+      this.liveSamplesCount += resampled.length;
+      // Backpressure protection: skip live frame if socket buffer exceeds 256 KB
+      if (ws.bufferedAmount <= 256 * 1024) {
+        ws.send(resampled.buffer);
+      }
     };
 
     src.connect(proc);
@@ -480,11 +690,13 @@ export class SpeechSessionService {
     endSec: number,
     seq: number,
     docId: number,
-  ): Promise<void> {
+    diarizer: Diarizer | null,
+    pcm: Float32Array,
+  ): Promise<ServerEvent | null> {
     return new Promise((resolve, reject) => {
       ws.onmessage = (ev) => {
         if (seq !== this.jobSeq) {
-          resolve();
+          resolve(null);
           return;
         }
         const msg = JSON.parse(String(ev.data)) as ServerEvent;
@@ -492,16 +704,28 @@ export class SpeechSessionService {
           this.tentativeText.set(msg.text ?? '');
         } else if (msg.type === 'final') {
           const words = this.extractWords(msg, offsetSec);
-          this.session.insertBlockWords(docId, offsetSec, endSec, words);
-          resolve();
+          const commit = () => {
+            if (diarizer) {
+              this.session.ensureSpeakerCount(diarizer.speakerCount());
+            }
+            this.session.insertBlockWords(docId, offsetSec, endSec, words);
+            resolve(msg);
+          };
+          if (diarizer && words.length > 0) {
+            void diarizer
+              .labelWords(words, (t0, t1) => this.sliceAudio(pcm, t0, t1))
+              .then(commit, commit);
+          } else {
+            commit();
+          }
         } else if (msg.type === 'error') {
           reject(new Error(msg.message ?? 'Chunk transcription error'));
         } else if (msg.type === 'cancelled') {
-          resolve();
+          resolve(null);
         }
       };
       ws.onclose = () => {
-        if (this.cancelled || seq !== this.jobSeq) resolve();
+        if (this.cancelled || seq !== this.jobSeq) resolve(null);
         else reject(new Error('Connection lost during transcription'));
       };
     });
@@ -541,6 +765,10 @@ export class SpeechSessionService {
     if (this.elapsedTimer) {
       clearInterval(this.elapsedTimer);
       this.elapsedTimer = null;
+    }
+    if (this.livePeakTimer) {
+      clearInterval(this.livePeakTimer);
+      this.livePeakTimer = null;
     }
     this.inputLevel.set(0);
     this.processor?.disconnect();
