@@ -2,9 +2,10 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import { ReferenceMedia } from '../platform/platform.tokens';
 import { ByteSource, HttpMediaSource, MediaSource } from '../utils/byte-source';
-import { buildCues, formatSrt } from '../utils/cues';
+import { formatSrt } from '../utils/cues';
+import { EditableCue, cueText, derivedCues, validCueEdits } from '../utils/subtitles';
 import { EngineClient } from './engine-client.service';
-import { ProjectDoc, ProjectSync } from './project-sync.service';
+import { ProjectCue, ProjectDoc, ProjectSync } from './project-sync.service';
 import { SessionStore } from './session-store.service';
 
 export type VideoMode = 'inline' | 'pip' | 'hidden';
@@ -39,6 +40,18 @@ export interface SavedSegmentInput {
   words?: Array<{ text: string; start: number; end: number; speaker?: number }>;
 }
 
+function toProjectCue(cue: EditableCue): ProjectCue {
+  return {
+    id: cue.id,
+    start: cue.start,
+    end: cue.end,
+    lines: cue.lines,
+    from: cue.from,
+    to: cue.to,
+    speaker: cue.speaker,
+  };
+}
+
 @Injectable({ providedIn: 'root' })
 export class MediaSessionService {
   private readonly store = inject(SessionStore);
@@ -61,6 +74,7 @@ export class MediaSessionService {
         speakers: [...this.speakers()],
         completed: blocks.map((b) => ({ start: b.start, end: b.end })),
         complete: !this.isPartial(),
+        cues: (this.editedCues() ?? []).map(toProjectCue),
         savedAt: Date.now(),
         revision: 0,
       });
@@ -91,6 +105,7 @@ export class MediaSessionService {
   readonly words = signal<TranscriptWord[]>([]);
   readonly completedBlocks = signal<CompletedBlock[]>([]);
   readonly speakers = signal<string[]>(['Speaker 1', 'Speaker 2']);
+  readonly editedCues = signal<EditableCue[] | null>(null);
 
   readonly hasActiveDocument = computed(() => this.mediaName() !== null);
 
@@ -99,7 +114,24 @@ export class MediaSessionService {
   private audioEl: HTMLAudioElement | null = null;
   private activeReference: ReferenceMedia | null = null;
 
-  readonly cues = computed(() => buildCues(this.words()));
+  readonly cues = computed(() => {
+    const edited = this.editedCues();
+    const source = edited ?? derivedCues(this.words());
+    return source.map((c) => ({
+      speaker: c.speaker,
+      start: c.start,
+      end: c.end,
+      text: cueText(c.lines),
+    }));
+  });
+
+  setCues(cues: EditableCue[]): void {
+    this.editedCues.set(cues);
+  }
+
+  resetCueEdits(): void {
+    this.editedCues.set(null);
+  }
 
   readonly activeWordIndex = computed(() => {
     const t = this.currentTime();
@@ -176,6 +208,7 @@ export class MediaSessionService {
     this.isPartial.set(!doc.complete);
     this.language.set(doc.language);
     if (doc.duration > this.duration()) this.duration.set(doc.duration);
+    this.editedCues.set(validCueEdits(doc.cues, doc.words.length));
   }
 
   private openDocument(
@@ -206,6 +239,7 @@ export class MediaSessionService {
     this.words.set([]);
     this.completedBlocks.set([]);
     this.speakers.set(['Speaker 1']);
+    this.editedCues.set(null);
     if (!video) {
       this.attachAudioElement(url);
     }
@@ -264,6 +298,7 @@ export class MediaSessionService {
     this.words.set(words.map((w, i) => ({ ...w, id: i })));
     this.completedBlocks.set(completedBlocks ? [...completedBlocks] : []);
     this.speakers.set(speakers.length > 0 ? [...speakers] : ['Speaker 1']);
+    this.editedCues.set(null);
     const maxEnd = words.reduce((m, w) => Math.max(m, w.end), 0);
     this.duration.set(durationSec && durationSec > maxEnd ? durationSec : maxEnd);
     if (audioBlob) {
@@ -298,6 +333,7 @@ export class MediaSessionService {
     this.words.set([]);
     this.completedBlocks.set([]);
     this.speakers.set(['Speaker 1']);
+    this.editedCues.set(null);
   }
 
   ensureSpeakerCount(count: number): void {
@@ -508,10 +544,20 @@ export class MediaSessionService {
     this.words.update((list) =>
       list.map((w) => (w.id >= lo && w.id <= hi ? { ...w, speaker: speakerIndex } : w)),
     );
+    this.syncCueSpeakers();
     const key = this.activeKey();
     if (key) {
       void this.store.updateSpeakers(key, this.words(), this.speakers());
     }
+  }
+
+  /** Edited cues take their speaker from the first word they cover. */
+  private syncCueSpeakers(): void {
+    this.editedCues.update((cues) => {
+      if (!cues) return cues;
+      const words = this.words();
+      return cues.map((c) => ({ ...c, speaker: words[c.from]?.speaker ?? c.speaker }));
+    });
   }
 
   renameSpeaker(index: number, name: string): void {
@@ -529,6 +575,7 @@ export class MediaSessionService {
     this.words.update((list) =>
       list.map((w) => (ids.has(w.id) ? { ...w, speaker: speakerIndex } : w)),
     );
+    this.syncCueSpeakers();
     const key = this.activeKey();
     if (key) {
       void this.store.updateSpeakers(key, this.words(), this.speakers());

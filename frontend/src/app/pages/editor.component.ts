@@ -15,12 +15,47 @@ import { Router, RouterLink } from '@angular/router';
 import { TapeComponent } from '../components/tape.component';
 import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
 import { LanguageClient } from '../services/language-client.service';
+import { CueHistoryService } from '../services/cue-history.service';
 import { EditorView, MediaSessionService, TranscriptTurn } from '../services/media-session.service';
 import { PackageClient } from '../services/package-client.service';
 import { ProjectSync } from '../services/project-sync.service';
 import { SessionStore } from '../services/session-store.service';
 import { LiveSource, SpeechSessionService } from '../services/speech-session.service';
 import { SubtitleCue } from '../utils/cues';
+import {
+  CueLimits,
+  DEFAULT_LIMITS,
+  EditableCue,
+  cueText,
+  cueWarnings,
+  cuesEqual,
+  derivedCues,
+  mergeNext,
+  setEnd,
+  setStart,
+  splitAtTime,
+  setText,
+} from '../utils/subtitles';
+
+const LIMITS_KEY = 'earforge-ng:cue-limits';
+
+const LIMIT_FIELDS: Array<[keyof CueLimits, number, number]> = [
+  ['maxLineChars', 12, 96],
+  ['maxLines', 1, 4],
+  ['minDuration', 0.1, 5],
+  ['maxDuration', 1, 60],
+  ['maxCps', 5, 40],
+];
+
+function validLimits(limits: CueLimits): boolean {
+  return (
+    limits.minDuration < limits.maxDuration &&
+    LIMIT_FIELDS.every(([field, min, max]) => {
+      const value = limits[field];
+      return Number.isFinite(value) && value >= min && value <= max;
+    })
+  );
+}
 
 @Component({
   selector: 'app-editor',
@@ -373,7 +408,7 @@ import { SubtitleCue } from '../utils/cues';
               ></video>
               @if (activeCue(); as cue) {
                 <p>
-                  <span>{{ cue.text }}</span>
+                  <span class="cue-lines">{{ cue.text }}</span>
                 </p>
               }
               <div class="v-controls">
@@ -456,7 +491,46 @@ import { SubtitleCue } from '../utils/cues';
                   >
                     Next
                   </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="editIndex() === null"
+                    (click)="splitCue()"
+                    title="Split at playhead (S)"
+                  >
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="!canMerge()"
+                    (click)="mergeCue()"
+                    title="Merge with next (M)"
+                  >
+                    Merge
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="!history.canUndo()"
+                    (click)="undoCue()"
+                    title="Undo (Ctrl+Z)"
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="!history.canRedo()"
+                    (click)="redoCue()"
+                    title="Redo (Ctrl+Y)"
+                  >
+                    Redo
+                  </button>
                 </div>
+                @if (cueWarns().length > 0) {
+                  <small class="warn">{{ cueWarns().join(' · ') }}</small>
+                }
                 <p>
                   @if (activeCueWords().length > 0) {
                     @for (w of activeCueWords(); track w.id) {
@@ -790,6 +864,40 @@ import { SubtitleCue } from '../utils/cues';
                       >
                     }
                   </div>
+                  <div class="cuelane" #cueLane>
+                    @for (c of editBase(); track c.id; let ci = $index) {
+                      <button
+                        type="button"
+                        class="cuebar"
+                        [class.on]="editIndex() === ci"
+                        [style.left.%]="winX(c.start, win)"
+                        [style.width.%]="Math.max(0.6, winX(c.end, win) - winX(c.start, win))"
+                        [attr.aria-label]="
+                          'Cue ' +
+                          (ci + 1) +
+                          ', ' +
+                          formatCueTime(c.start) +
+                          ' to ' +
+                          formatCueTime(c.end) +
+                          ', ' +
+                          cueText(c.lines)
+                        "
+                        (click)="onCueSelect($event, ci)"
+                      >
+                        <span>{{ cueText(c.lines) }}</span>
+                        <i
+                          class="edge l"
+                          (pointerdown)="onCueEdgeDrag($event, ci, 'start')"
+                          title="Drag to move start"
+                        ></i>
+                        <i
+                          class="edge r"
+                          (pointerdown)="onCueEdgeDrag($event, ci, 'end')"
+                          title="Drag to move end"
+                        ></i>
+                      </button>
+                    }
+                  </div>
                   <i
                     class="head-line"
                     [style.left]="
@@ -799,6 +907,77 @@ import { SubtitleCue } from '../utils/cues';
                     "
                   ></i>
                 </div>
+                @if (editIndex() !== null) {
+                  <label class="cue-edit">
+                    <textarea
+                      aria-label="Subtitle text"
+                      rows="2"
+                      [value]="cueEditText()"
+                      (focus)="onFocusCueTextEdit()"
+                      (input)="onCueTextEditInput($event)"
+                      (blur)="commitCueTextEdit()"
+                      (keydown)="onCueTextEditKeydown($event)"
+                    ></textarea>
+                  </label>
+                }
+                <details class="limits">
+                  <summary>Subtitle limits</summary>
+                  <div class="limit-grid">
+                    <label>
+                      Max line chars
+                      <input
+                        type="number"
+                        [min]="12"
+                        [max]="96"
+                        [value]="limits().maxLineChars"
+                        (change)="onLimitChange('maxLineChars', $event)"
+                      />
+                    </label>
+                    <label>
+                      Max lines
+                      <input
+                        type="number"
+                        [min]="1"
+                        [max]="4"
+                        [value]="limits().maxLines"
+                        (change)="onLimitChange('maxLines', $event)"
+                      />
+                    </label>
+                    <label>
+                      Min duration
+                      <input
+                        type="number"
+                        step="0.1"
+                        [min]="0.1"
+                        [max]="5"
+                        [value]="limits().minDuration"
+                        (change)="onLimitChange('minDuration', $event)"
+                      />
+                    </label>
+                    <label>
+                      Max duration
+                      <input
+                        type="number"
+                        step="0.5"
+                        [min]="1"
+                        [max]="60"
+                        [value]="limits().maxDuration"
+                        (change)="onLimitChange('maxDuration', $event)"
+                      />
+                    </label>
+                    <label>
+                      Max CPS
+                      <input
+                        type="number"
+                        [min]="5"
+                        [max]="40"
+                        [value]="limits().maxCps"
+                        (change)="onLimitChange('maxCps', $event)"
+                      />
+                    </label>
+                    <button type="button" (click)="resetLimits()">Reset</button>
+                  </div>
+                </details>
               }
               @case ('tracks') {
                 @let twin = tracksWindow();
@@ -1124,6 +1303,58 @@ import { SubtitleCue } from '../utils/cues';
       border-radius: 2px;
       background: var(--c);
     }
+    .cue-lines {
+      white-space: pre-line;
+    }
+    .cuelane {
+      position: relative;
+      margin-left: 120px;
+      height: 30px;
+      border-top: 1px solid var(--rule);
+    }
+    .cuebar {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      overflow: hidden;
+      border: 1px solid var(--tape);
+      border-radius: 6px;
+      background: var(--tape-soft);
+      color: var(--ink);
+      font: inherit;
+      font-size: 12px;
+      padding: 0;
+      text-align: left;
+      cursor: grab;
+    }
+    .cuebar.on {
+      outline: 2px solid var(--tape);
+    }
+    .cuebar span {
+      display: block;
+      padding: 2px 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    .cuebar .edge {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 8px;
+      cursor: ew-resize;
+      pointer-events: auto;
+    }
+    .cuebar .edge.l {
+      left: 0;
+    }
+    .cuebar .edge.r {
+      right: 0;
+    }
+    .warn {
+      color: var(--signal);
+    }
     .head-line {
       position: absolute;
       top: 0;
@@ -1132,6 +1363,43 @@ import { SubtitleCue } from '../utils/cues';
       background: var(--ink);
       z-index: 2;
       pointer-events: none;
+    }
+    .cue-edit textarea {
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 6px;
+      padding: 6px 8px;
+      border: 1px solid var(--tape);
+      border-radius: 6px;
+      background: var(--tape-soft);
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+      resize: vertical;
+    }
+    .limits {
+      margin-top: 6px;
+      font-size: 12px;
+    }
+    .limits summary {
+      cursor: pointer;
+    }
+    .limit-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: end;
+      margin-top: 6px;
+    }
+    .limit-grid label {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .limit-grid input {
+      width: 90px;
+      font: inherit;
+      font-size: 12px;
     }
     .level {
       display: flex;
@@ -1177,19 +1445,31 @@ import { SubtitleCue } from '../utils/cues';
 })
 export class EditorComponent implements OnInit {
   protected readonly Math = Math;
+  protected readonly cueText = cueText;
   protected readonly session = inject(MediaSessionService);
   protected readonly speech = inject(SpeechSessionService);
   protected readonly store = inject(SessionStore);
   protected readonly projects = inject(ProjectSync);
   protected readonly translator = inject(LanguageClient);
   protected readonly packages = inject(PackageClient);
+  protected readonly history = inject(CueHistoryService);
   private readonly platform = inject(PLATFORM_ADAPTER);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('mediaEl') private mediaEl?: ElementRef<HTMLMediaElement>;
   @ViewChild('viewsCard') private viewsCard?: ElementRef<HTMLElement>;
+  @ViewChild('cueLane') private cueLane?: ElementRef<HTMLElement>;
   protected readonly view = signal<EditorView>('script');
+  protected readonly selectedCue = signal<number | null>(null);
+  protected readonly cueEditTarget = signal<{ idx: number; text: string } | null>(null);
+  protected readonly limits = signal<CueLimits>({ ...DEFAULT_LIMITS });
+  protected readonly dragState = signal<{
+    idx: number;
+    edge: 'start' | 'end';
+    base: EditableCue[];
+    moved: boolean;
+  } | null>(null);
   protected readonly liveSource = signal<LiveSource>('mic');
   protected readonly selectedDeviceId = signal('');
   protected readonly copied = signal(false);
@@ -1236,6 +1516,46 @@ export class EditorComponent implements OnInit {
       .words()
       .filter((w) => w.start >= cue.start - 1e-3 && w.end <= cue.end + 1e-3);
   });
+
+  /** Editable cue list: current edits, or the cues derived from words. */
+  protected readonly editBase = computed<EditableCue[]>(
+    () => this.session.editedCues() ?? derivedCues(this.session.words()),
+  );
+
+  /** Index the editing commands act on: selection while the playhead is inside it, else active. */
+  protected readonly editIndex = computed<number | null>(() => {
+    const cues = this.session.cues();
+    const active = this.activeCue();
+    const activeIdx = active ? cues.indexOf(active) : null;
+    const sel = this.selectedCue();
+    if (
+      sel !== null &&
+      sel >= 0 &&
+      sel < cues.length &&
+      (activeIdx === null || sel === activeIdx)
+    ) {
+      return sel;
+    }
+    return activeIdx;
+  });
+
+  protected readonly cueWarns = computed<string[]>(() => {
+    const idx = this.editIndex();
+    if (idx === null) return [];
+    const cues = this.editBase();
+    const cue = cues[idx];
+    if (!cue) return [];
+    return cueWarnings(
+      cue,
+      idx > 0 ? cues[idx - 1] : null,
+      idx + 1 < cues.length ? cues[idx + 1] : null,
+      this.limits(),
+    );
+  });
+
+  protected readonly canMerge = computed(
+    () => this.editIndex() !== null && this.editIndex()! < this.editBase().length - 1,
+  );
 
   protected readonly timelineWindow = computed(() => {
     const dur = Math.max(20, this.session.duration() || 20);
@@ -1284,6 +1604,11 @@ export class EditorComponent implements OnInit {
       }
     });
     effect(() => {
+      this.session.documentId();
+      this.history.reset();
+      this.selectedCue.set(null);
+    });
+    effect(() => {
       const activeId = this.activeWordId();
       if (activeId >= 0 && typeof document !== 'undefined') {
         const el = document.querySelector('.script .w.now');
@@ -1293,6 +1618,7 @@ export class EditorComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.limits.set(this.loadLimits());
     void this.speech.refreshAudioInputs().then(() => {
       const mics = this.speech.audioInputs();
       if (mics.length > 0 && !this.selectedDeviceId()) {
@@ -1647,16 +1973,14 @@ export class EditorComponent implements OnInit {
 
   protected transcribeFile(): void {
     const file = this.session.file();
-    if (file) {
-      void this.speech.transcribeFile(file, false);
-    }
+    if (!file || !this.confirmRetranscribe()) return;
+    void this.speech.transcribeFile(file, false);
   }
 
   protected resumeFile(): void {
     const file = this.session.file();
-    if (file) {
-      void this.speech.transcribeFile(file, true);
-    }
+    if (!file || !this.confirmRetranscribe()) return;
+    void this.speech.transcribeFile(file, true);
   }
 
   protected cancelAndReset(): void {
@@ -1715,5 +2039,226 @@ export class EditorComponent implements OnInit {
     const idx = current ? cues.findIndex((c) => c.start === current.start) : 0;
     const next = Math.min(cues.length - 1, Math.max(0, idx + delta));
     this.session.seek(cues[next].start);
+  }
+
+  /** Record one discrete edit and adopt the result; no-op edits are skipped. */
+  private applyEdit(base: EditableCue[], next: EditableCue[] | null): void {
+    if (!next || cuesEqual(base, next)) return;
+    this.history.record(base, next);
+    this.session.setCues(next);
+  }
+
+  protected splitCue(): void {
+    const idx = this.editIndex();
+    if (idx === null) return;
+    const base = this.editBase();
+    this.applyEdit(base, splitAtTime(base, idx, this.session.currentTime(), this.session.words()));
+  }
+
+  protected mergeCue(): void {
+    const idx = this.editIndex();
+    if (idx === null) return;
+    const base = this.editBase();
+    this.applyEdit(base, mergeNext(base, idx));
+  }
+
+  protected moveStart(idx: number, delta: number): void {
+    const base = this.editBase();
+    const cue = base[idx];
+    if (!cue) return;
+    this.applyEdit(base, setStart(base, idx, cue.start + delta));
+  }
+
+  protected moveEnd(idx: number, delta: number): void {
+    const base = this.editBase();
+    const cue = base[idx];
+    if (!cue) return;
+    this.applyEdit(base, setEnd(base, idx, cue.end + delta));
+  }
+
+  protected undoCue(): void {
+    const current = this.session.editedCues();
+    if (!current) return;
+    const prev = this.history.undo(current);
+    if (prev) this.session.setCues(prev);
+  }
+
+  protected redoCue(): void {
+    const current = this.session.editedCues();
+    if (!current) return;
+    const next = this.history.redo(current);
+    if (next) this.session.setCues(next);
+  }
+
+  protected readonly cueEditText = computed<string>(() => {
+    const target = this.cueEditTarget();
+    if (target) return target.text;
+    const idx = this.editIndex();
+    if (idx === null) return '';
+    const cue = this.editBase()[idx];
+    return cue ? cueText(cue.lines) : '';
+  });
+
+  protected onFocusCueTextEdit(): void {
+    const idx = this.editIndex();
+    if (idx === null) return;
+    const cue = this.editBase()[idx];
+    this.cueEditTarget.set({ idx, text: cue ? cueText(cue.lines) : '' });
+  }
+
+  protected onCueTextEditInput(event: Event): void {
+    const text = (event.target as HTMLTextAreaElement).value;
+    const idx = this.cueEditTarget()?.idx ?? this.editIndex();
+    if (idx === null) return;
+    this.cueEditTarget.set({ idx, text });
+  }
+
+  /** Commit the draft to the cue that was being edited, as one undo entry. */
+  protected commitCueTextEdit(): void {
+    const target = this.cueEditTarget();
+    this.cueEditTarget.set(null);
+    if (!target) return;
+    const base = this.editBase();
+    this.applyEdit(base, setText(base, target.idx, target.text.split('\n')));
+  }
+
+  protected onCueTextEditKeydown(event: KeyboardEvent): void {
+    if (event.ctrlKey && event.key === 'Enter') {
+      event.preventDefault();
+      this.commitCueTextEdit();
+    }
+  }
+
+  protected onLimitChange(field: keyof CueLimits, event: Event): void {
+    const value = Number((event.target as HTMLInputElement).value);
+    const next = { ...this.limits(), [field]: value };
+    if (!validLimits(next)) return;
+    this.limits.set(next);
+    this.saveLimits(next);
+  }
+
+  protected resetLimits(): void {
+    this.limits.set({ ...DEFAULT_LIMITS });
+    this.saveLimits({ ...DEFAULT_LIMITS });
+  }
+
+  private loadLimits(): CueLimits {
+    if (typeof window === 'undefined') return { ...DEFAULT_LIMITS };
+    const raw = window.localStorage.getItem(LIMITS_KEY);
+    if (!raw) return { ...DEFAULT_LIMITS };
+    try {
+      const parsed = JSON.parse(raw) as Partial<CueLimits>;
+      const next = { ...DEFAULT_LIMITS, ...parsed };
+      return validLimits(next) ? next : { ...DEFAULT_LIMITS };
+    } catch {
+      return { ...DEFAULT_LIMITS };
+    }
+  }
+
+  private saveLimits(limits: CueLimits): void {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(LIMITS_KEY, JSON.stringify(limits));
+  }
+
+  /** Confirm before replacing words; on accept, drop stale cue edits and history. */
+  protected confirmRetranscribe(): boolean {
+    if (!this.session.editedCues() || typeof window === 'undefined') return true;
+    if (
+      !window.confirm('Re-transcribing replaces the words. Your cue edits will be lost. Continue?')
+    ) {
+      return false;
+    }
+    this.session.resetCueEdits();
+    this.history.reset();
+    return true;
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  onGlobalKeydown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target && (target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName))) {
+      return;
+    }
+    // Editing shortcuts act only in the Timeline view with a loaded project.
+    if (this.view() !== 'timeline' || this.projects.loading()) return;
+    if (event.ctrlKey || event.metaKey) {
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) this.redoCue();
+        else this.undoCue();
+      } else if (key === 'y') {
+        event.preventDefault();
+        this.redoCue();
+      }
+      return;
+    }
+    const idx = this.editIndex();
+    if (idx === null) return;
+    const step = 0.1;
+    const key = event.key.toLowerCase();
+    if (key === 's') {
+      event.preventDefault();
+      this.splitCue();
+    } else if (key === 'm') {
+      event.preventDefault();
+      this.mergeCue();
+    } else if (event.key === '[') {
+      event.preventDefault();
+      this.moveStart(idx, -step);
+    } else if (event.key === ']') {
+      event.preventDefault();
+      this.moveStart(idx, step);
+    } else if (event.key === ',') {
+      event.preventDefault();
+      this.moveEnd(idx, -step);
+    } else if (event.key === '.') {
+      event.preventDefault();
+      this.moveEnd(idx, step);
+    }
+  }
+
+  protected onCueSelect(event: MouseEvent, idx: number): void {
+    event.stopPropagation();
+    this.selectedCue.set(idx);
+    const cue = this.editBase()[idx];
+    if (cue) this.session.seek(cue.start);
+  }
+
+  protected onCueEdgeDrag(event: PointerEvent, idx: number, edge: 'start' | 'end'): void {
+    event.stopPropagation();
+    event.preventDefault();
+    this.selectedCue.set(idx);
+    const base = this.editBase();
+    this.history.beginDrag(base);
+    this.dragState.set({ idx, edge, base, moved: false });
+  }
+
+  @HostListener('document:pointermove', ['$event'])
+  onDragMove(event: PointerEvent): void {
+    const drag = this.dragState();
+    if (!drag) return;
+    const rect = this.cueLane?.nativeElement.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
+    const win = this.timelineWindow();
+    const time = win.from + ((event.clientX - rect.left) / rect.width) * (win.to - win.from);
+    const cue = drag.base[drag.idx];
+    if (!cue) return;
+    const next =
+      drag.edge === 'start'
+        ? setStart(drag.base, drag.idx, time)
+        : setEnd(drag.base, drag.idx, time);
+    const current = this.session.editedCues();
+    if (!current || !cuesEqual(current, next)) this.session.setCues(next);
+    if (!drag.moved) this.dragState.set({ ...drag, moved: true });
+  }
+
+  @HostListener('document:pointerup')
+  onDragUp(): void {
+    const drag = this.dragState();
+    if (!drag) return;
+    this.dragState.set(null);
+    if (drag.moved) this.history.commit(this.session.editedCues() ?? drag.base);
+    else this.history.cancelDrag();
   }
 }

@@ -21,7 +21,7 @@ per-user data directory when the media folder is unknown or read-only.
 | speakers | list of string | ordered names |
 | completed | list | `{start, end}` finished transcription blocks |
 | complete | bool | whole-document flag |
-| cues | list, optional | subtitle cues reserved for card 018 |
+| cues | list, optional | edited subtitle cues: `id`, `start`, `end`, `lines`, `from`, `to`, `speaker`; `from`/`to` index `words`, absent when only derived cues are used |
 | savedAt | int | epoch ms of the last edit |
 | revision | int | optimistic concurrency counter |
 

@@ -69,6 +69,10 @@ The desktop window (the default launcher) and the browser show the same WebUI.
 
 **Keep the WebUI JSON if speaker labels matter.** It includes segments, timed words and the speaker map when enabled. The current SRT export contains timed text only. Check short replies and similar voices manually before relying on assignments.
 
+### Edit subtitles in the Timeline
+
+Open **Timeline** with a loaded project to edit cue text, timing and layout. Click a cue bar to select it, then type in the subtitle box (commit on blur or **Ctrl+Enter**). Drag a cue's edges to move its start and end. **S** splits the selected cue, **M** merges it with the next, **[** and **]** move the start, `,` and `.` move the end, and **Ctrl+Z** / **Ctrl+Shift+Z** undo and redo. These shortcuts work only in the Timeline view. The **Subtitle limits** panel sets the warning thresholds; defaults are 42 characters per line over at most 2 lines, 0.8–7 seconds per cue, and 17 characters per second, stored in your browser with a **Reset** button.
+
 To use subtitles in a media player, put `video.srt` beside `video.mp4`. If the player does not load it automatically, select the SRT from its subtitle menu.
 
 ## Save an SRT with PowerShell

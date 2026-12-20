@@ -66,6 +66,20 @@ def test_validate_rejects(clip):
         projects.validate(bad)
 
 
+def test_validate_rejects_bad_cues(clip):
+    bad = body()
+    bad["cues"] = [{"id": 0, "start": 0, "end": "x", "lines": ["hi"], "from": 0, "to": 0, "speaker": 0}]
+    with pytest.raises(projects.ProjectError):
+        projects.validate(bad)
+    bad = body()
+    bad["cues"] = [{"id": 0, "start": 0, "end": 1, "lines": 5, "from": 0, "to": 0, "speaker": 0}]
+    with pytest.raises(projects.ProjectError):
+        projects.validate(bad)
+    good = body()
+    good["cues"] = [{"id": 0, "start": 0, "end": 1, "lines": ["hi"], "from": 0, "to": 0, "speaker": 0}]
+    projects.validate(good)
+
+
 def test_save_is_atomic(clip, tmp_path):
     path = tmp_path / "out.earforge.json"
     projects.save(path, body())

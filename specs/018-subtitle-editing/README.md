@@ -1,5 +1,5 @@
 ---
-status: planned
+status: in-progress
 created: 2026-12-19
 priority: medium
 depends_on:
@@ -15,8 +15,8 @@ Prepare subtitles for video in the Editor. Until this card, Timeline and Tracks 
 
 ## Acceptance criteria
 
-- [ ] Move the start and end of a subtitle, split it and merge it with its neighbor, by mouse and keyboard. Preserve word timings and support undo.
-- [ ] Warn about overlaps, long lines, short durations and fast reading speed. Make the limits configurable and document the defaults.
-- [ ] Preview changes over the video. Export the same line breaks and timings to SRT and test the round trip.
+- [x] Move the start and end of a subtitle, split it and merge it with its neighbor, by mouse and keyboard. Preserve word timings and support undo.
+- [x] Warn about overlaps, long lines, short durations and fast reading speed. Make the limits configurable and document the defaults.
+- [x] Preview changes over the video. Export the same line breaks and timings to SRT and test the round trip.
 
 [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)

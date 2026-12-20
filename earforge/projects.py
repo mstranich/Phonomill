@@ -98,8 +98,23 @@ def validate(body) -> dict:
     if not isinstance(body.get("model"), str) or not isinstance(body.get("language"), str):
         raise ProjectError("model and language must be strings")
     cues = body.get("cues")
-    if cues is not None and not isinstance(cues, list):
-        raise ProjectError("cues must be a list when present")
+    if cues is not None:
+        if not isinstance(cues, list):
+            raise ProjectError("cues must be a list when present")
+        for cue in cues:
+            if not isinstance(cue, dict):
+                raise ProjectError("Each cue must be an object")
+            for key in ("start", "end"):
+                value = cue.get(key)
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    raise ProjectError(f"Cue {key} must be a number")
+            lines = cue.get("lines")
+            if not isinstance(lines, list) or not all(isinstance(s, str) for s in lines):
+                raise ProjectError("Cue lines must be a list of strings")
+            for key in ("id", "from", "to", "speaker"):
+                value = cue.get(key)
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise ProjectError(f"Cue {key} must be a non-negative integer")
     return body
 
 

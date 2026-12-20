@@ -14,6 +14,16 @@ export interface ProjectBlock {
   end: number;
 }
 
+export interface ProjectCue {
+  id: number;
+  start: number;
+  end: number;
+  lines: string[];
+  from: number;
+  to: number;
+  speaker: number;
+}
+
 export interface ProjectDoc {
   version: 1;
   media: { name: string; fingerprint?: string; size?: number };
@@ -24,7 +34,7 @@ export interface ProjectDoc {
   speakers: string[];
   completed: ProjectBlock[];
   complete: boolean;
-  cues?: ProjectWord[];
+  cues?: ProjectCue[];
   savedAt: number;
   revision: number;
 }
@@ -42,6 +52,7 @@ function contentKey(doc: ProjectDoc): string {
     doc.speakers,
     doc.completed,
     doc.complete,
+    doc.cues ?? [],
   ]);
 }
 
