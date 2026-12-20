@@ -17,6 +17,7 @@ import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
 import { LanguageClient } from '../services/language-client.service';
 import { EditorView, MediaSessionService, TranscriptTurn } from '../services/media-session.service';
 import { PackageClient } from '../services/package-client.service';
+import { ProjectSync } from '../services/project-sync.service';
 import { SessionStore } from '../services/session-store.service';
 import { LiveSource, SpeechSessionService } from '../services/speech-session.service';
 import { SubtitleCue } from '../utils/cues';
@@ -158,7 +159,14 @@ import { SubtitleCue } from '../utils/cues';
                 session.isPartial() &&
                 session.words().length > 0
               ) {
-                <button type="button" class="btn primary" (click)="resumeFile()">Resume</button>
+                <button
+                  type="button"
+                  class="btn primary"
+                  [disabled]="projects.loading()"
+                  (click)="resumeFile()"
+                >
+                  Resume
+                </button>
               }
               @if (
                 session.mode() === 'file' &&
@@ -167,7 +175,12 @@ import { SubtitleCue } from '../utils/cues';
                 session.words().length === 0 &&
                 !modelDownloading()
               ) {
-                <button type="button" class="btn primary" (click)="transcribeFile()">
+                <button
+                  type="button"
+                  class="btn primary"
+                  [disabled]="projects.loading()"
+                  (click)="transcribeFile()"
+                >
                   Transcribe
                 </button>
               }
@@ -223,7 +236,12 @@ import { SubtitleCue } from '../utils/cues';
                       Separate speakers
                     </label>
                     @if (session.mode() === 'file' && session.file() && !speech.busy()) {
-                      <button type="button" class="btn" (click)="retranscribeFromMenu()">
+                      <button
+                        type="button"
+                        class="btn"
+                        [disabled]="projects.loading()"
+                        (click)="retranscribeFromMenu()"
+                      >
                         Transcribe
                       </button>
                     }
@@ -251,6 +269,40 @@ import { SubtitleCue } from '../utils/cues';
           <section class="card pad row alert" role="alert">
             <span class="err fill">{{ store.error() }}</span>
             <button type="button" class="btn" (click)="store.error.set(null)">Dismiss</button>
+          </section>
+        }
+
+        @if (projects.status() !== 'off') {
+          <section class="card pad row">
+            <span class="quiet fill">
+              @switch (projects.status()) {
+                @case ('saving') {
+                  Saving project…
+                }
+                @case ('saved') {
+                  Project saved
+                }
+                @case ('error') {
+                  Project save failed
+                }
+                @case ('conflict') {
+                  Another client changed this project. Your edits are kept — reload to see theirs or
+                  overwrite to save yours.
+                }
+                @default {
+                  Saving project…
+                }
+              }
+            </span>
+            @if (projects.status() === 'conflict') {
+              <button type="button" class="btn" (click)="reloadProject()">Reload</button>
+              <button type="button" class="btn primary" (click)="overwriteProject()">
+                Overwrite
+              </button>
+            }
+            @if (projects.status() === 'error') {
+              <button type="button" class="btn" (click)="retryProject()">Retry</button>
+            }
           </section>
         }
 
@@ -639,9 +691,21 @@ import { SubtitleCue } from '../utils/cues';
               <small>Selected words {{ range.start + 1 }}–{{ range.end + 1 }}</small>
               <span class="fill"></span>
               @for (spk of session.speakers(); track $index; let si = $index) {
-                <button type="button" class="btn" (click)="assignSelection(si)">{{ spk }}</button>
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="projects.loading()"
+                  (click)="assignSelection(si)"
+                >
+                  {{ spk }}
+                </button>
               }
-              <button type="button" class="btn" (click)="assignSelectionNew()">
+              <button
+                type="button"
+                class="btn"
+                [disabled]="projects.loading()"
+                (click)="assignSelectionNew()"
+              >
                 + New speaker
               </button>
               <button type="button" class="btn" (click)="selectionRange.set(null)">Clear</button>
@@ -657,6 +721,7 @@ import { SubtitleCue } from '../utils/cues';
                       <button
                         type="button"
                         [class]="'chip chip-btn s' + (turn.speaker % 6)"
+                        [disabled]="projects.loading()"
                         (click)="promptRenameSpeaker(turn.speaker)"
                         title="Click to rename speaker"
                       >
@@ -748,6 +813,7 @@ import { SubtitleCue } from '../utils/cues';
                       <button
                         type="button"
                         [class]="'chip chip-btn s' + (si % 6)"
+                        [disabled]="projects.loading()"
                         (click)="promptRenameSpeaker(si)"
                         title="Click to rename speaker"
                       >
@@ -1114,6 +1180,7 @@ export class EditorComponent implements OnInit {
   protected readonly session = inject(MediaSessionService);
   protected readonly speech = inject(SpeechSessionService);
   protected readonly store = inject(SessionStore);
+  protected readonly projects = inject(ProjectSync);
   protected readonly translator = inject(LanguageClient);
   protected readonly packages = inject(PackageClient);
   private readonly platform = inject(PLATFORM_ADAPTER);
@@ -1402,6 +1469,30 @@ export class EditorComponent implements OnInit {
     event.preventDefault();
     const next = order[(order.indexOf(current) + step + order.length) % order.length];
     this.view.set(next);
+  }
+
+  protected async reloadProject(): Promise<void> {
+    const doc = await this.projects.reload();
+    if (!doc) return;
+    this.session.words.set(
+      doc.words.map((w, i) => ({
+        id: i,
+        text: w.text,
+        start: w.start,
+        end: w.end,
+        speaker: w.speaker,
+      })),
+    );
+    this.session.speakers.set(doc.speakers.length ? [...doc.speakers] : ['Speaker 1']);
+    this.session.completedBlocks.set(doc.completed.map((b) => ({ start: b.start, end: b.end })));
+  }
+
+  protected async overwriteProject(): Promise<void> {
+    await this.projects.overwrite();
+  }
+
+  protected retryProject(): void {
+    void this.projects.retry();
   }
 
   protected async exportSrt(): Promise<void> {

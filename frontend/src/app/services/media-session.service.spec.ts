@@ -29,7 +29,7 @@ describe('MediaSessionService', () => {
     expect(service.words().every((w) => w.speaker === 1)).toBe(true);
   });
 
-  it('openReference plays the URL directly and releases the reference once', () => {
+  it('openReference plays the URL directly and releases the reference once', async () => {
     const release = vi.fn();
     const media: ReferenceMedia = {
       source: 'reference',
@@ -46,6 +46,8 @@ describe('MediaSessionService', () => {
       service.openReference(media);
       expect(service.objectUrl()).toBe('/api/media/r1');
       service.openLocalFile(new File([new Uint8Array(4)], 'other.wav'));
+      // Release happens after the outgoing session flushes, never synchronously.
+      await new Promise((r) => setTimeout(r, 0));
       expect(release).toHaveBeenCalledTimes(1);
     } finally {
       URL.createObjectURL = createUrl;

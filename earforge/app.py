@@ -1,8 +1,10 @@
 import asyncio
 import json
 import os
+import threading
 from collections import deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 from time import perf_counter
 from urllib.parse import urlsplit
 
@@ -22,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import catalog, streaming, transcriptions
+from . import catalog, projects, streaming, transcriptions
 from .bergamot import Translator
 from .catalog import ROOT
 from .media import Expired, refs
@@ -55,6 +57,9 @@ translator = Translator()
 runtime = Runtime(gpu)
 runs = deque(maxlen=500)
 peak = 0
+# Serializes project revision check-and-write so two PUTs cannot both win the
+# same revision, and keeps the file I/O off the event loop.
+_PROJECT_LOCK = threading.Lock()
 
 
 def same_origin(req):
@@ -171,6 +176,69 @@ def media(ref: str, request: Request):
     except Expired:
         raise HTTPException(410)
     return FileResponse(path)
+
+
+def _media_project_path(ref: str, request: Request) -> Path:
+    if not same_origin(request):
+        raise HTTPException(403)
+    site = request.headers.get("sec-fetch-site")
+    if site is not None and site not in ("same-origin", "none"):
+        raise HTTPException(403)
+    try:
+        media = refs.resolve(ref)
+    except KeyError:
+        raise HTTPException(404)
+    except Expired:
+        raise HTTPException(410)
+    return projects.project_path(media)
+
+
+@app.get("/api/media/{ref}/project")
+def get_project(ref: str, request: Request):
+    path = _media_project_path(ref, request)
+    if not path.is_file():
+        raise HTTPException(404)
+    try:
+        return projects.load(path)
+    except projects.ProjectError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.put("/api/media/{ref}/project")
+async def put_project(ref: str, request: Request):
+    path = _media_project_path(ref, request)
+    raw = await request.body()
+    if len(raw) > projects.MAX_BYTES:
+        raise HTTPException(413, "Project body too large")
+    try:
+        body = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    try:
+        projects.validate(body)
+    except projects.ProjectError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    def commit() -> dict:
+        with _PROJECT_LOCK:
+            current = _stored_revision(path)
+            if body["revision"] != current:
+                raise HTTPException(409, f"Revision conflict: stored {current}")
+            media = refs.resolve(ref)
+            doc = projects.build(body, media, current + 1)
+            projects.save(path, doc)
+            return doc
+
+    return await run_in_threadpool(commit)
+
+
+def _stored_revision(path: Path) -> int:
+    if not path.is_file():
+        return 0
+    try:
+        return projects.load(path)["revision"]
+    except projects.ProjectError:
+        return -1
 
 
 @app.get("/api/models")

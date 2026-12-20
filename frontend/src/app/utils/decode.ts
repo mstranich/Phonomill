@@ -70,9 +70,9 @@ export async function mp3Frames(source: ByteSource): Promise<Mp3FrameIndex | nul
   };
   // Serves bytes already in the loaded chunk, so HTTP sources are not queried once per frame.
   const peek = async (pos: number, len: number): Promise<Uint8Array> =>
-      pos + len <= base + buf.length
-        ? buf.subarray(pos - base, pos - base + len)
-        : new Uint8Array(await source.slice(pos, pos + len).arrayBuffer());
+    pos + len <= base + buf.length
+      ? buf.subarray(pos - base, pos - base + len)
+      : new Uint8Array(await source.slice(pos, pos + len).arrayBuffer());
   if (at >= buf.length) await load(at);
   let misses = 0;
   while (at < source.size) {

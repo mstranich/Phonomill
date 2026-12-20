@@ -1,0 +1,56 @@
+# Projects · 011
+
+[Card](../../specs/011-projects/README.md) · [Frontend](frontend.md) · `earforge/projects.py`
+
+The JSON project is the source of truth for a transcript; SRT is an output.
+
+## Schema (version 1)
+
+File: `<media name>.earforge.json` beside the media, or an Earforge folder in the
+per-user data directory when the media folder is unknown or read-only.
+
+| Field | Type | Notes |
+|---|---|---|
+| version | int | 1; unknown versions are rejected without touching the file |
+| media.name | string | media file name |
+| media.fingerprint | string | content fingerprint, see below |
+| media.size | int | bytes |
+| duration | number | seconds |
+| model, language | string | transcription choices |
+| words | list | `text`, `start`, `end`, `speaker` (non-negative int) |
+| speakers | list of string | ordered names |
+| completed | list | `{start, end}` finished transcription blocks |
+| complete | bool | whole-document flag |
+| cues | list, optional | subtitle cues reserved for card 018 |
+| savedAt | int | epoch ms of the last edit |
+| revision | int | optimistic concurrency counter |
+
+## Fingerprint
+
+`size` as a little-endian double, then the first MB and the last MB of the file,
+SHA-256, first 12 bytes as hex. This matches `SessionStore.fingerprint` in the
+Angular client; the shared test vector proves both implementations agree.
+
+## Naming and placement
+
+- Default: `<stem>.earforge.json` beside the media.
+- If another media file shares the stem, or the stem project already belongs to
+  different media (fingerprint mismatch), use `<media file name>.earforge.json`
+  so one file never steals the other's project.
+- If the folder is not writable, fall back to the per-user data directory; a name
+  clash there is disambiguated by a hash of the media folder.
+
+## HTTP
+
+- `GET /api/media/{ref}/project` — same-origin checks of the media route; 404 when absent.
+- `PUT /api/media/{ref}/project` — `X-Earforge: 1` required, body limited to 16 MiB,
+  `revision` must match the stored revision else 409. Writes are atomic
+  (temporary file in the same folder, flush, `os.replace`).
+
+## Client
+
+Documents opened by reference load the project on open and autosave words,
+speakers and completed blocks (debounced), flushing on document switch. The
+editor shows saved / saving / error / conflict; on conflict local edits are kept
+and Reload or Overwrite is offered. Without a reference the IndexedDB behaviour
+is unchanged. SRT export uses the existing native save dialog.

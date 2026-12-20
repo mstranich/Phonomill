@@ -29,6 +29,53 @@ def storage_dir():
     return os.path.join(base, "earforge", "webview")
 
 
+FLUSH_TIMEOUT = 3.0
+
+
+class WindowCloser:
+    """Cancel the first close, flush pending saves once, then destroy the window.
+
+    evaluate_js needs the UI thread the closing handler runs on, and the flush
+    promise is not awaited there, so the flush happens on a worker: the handler
+    cancels the close, the worker waits at most FLUSH_TIMEOUT for the flush
+    callback, then sets the done flag and destroys the window. A second close
+    click while the worker runs is ignored.
+    """
+
+    def __init__(self, window, timeout=FLUSH_TIMEOUT):
+        self._window = window
+        self._timeout = timeout
+        self._done = threading.Event()
+        self._lock = threading.Lock()
+        self._started = False
+
+    def on_closing(self):
+        if self._done.is_set():
+            return  # the flush finished; let the window close
+        with self._lock:
+            if not self._started:
+                self._started = True
+                threading.Thread(target=self._flush_then_destroy, daemon=True).start()
+        return False
+
+    def _flush_then_destroy(self):
+        settled = threading.Event()
+
+        def callback(result):
+            settled.set()
+
+        # finally so a hung or throwing evaluate_js still destroys after the bound.
+        try:
+            self._window.evaluate_js(
+                "window.__earforgeFlushProjects && window.__earforgeFlushProjects();",
+                callback=callback,
+            )
+        finally:
+            settled.wait(self._timeout)
+            self._done.set()
+            self._window.destroy()
+
+
 class Bridge:
     def __init__(self, url):
         self._window = None
@@ -115,6 +162,11 @@ def run(server, sockets, url, storage):
     bridge._window = webview.create_window(
         "Earforge", url + "desktop/", js_api=bridge, width=1280, height=820, text_select=True
     )
+
+    closer = WindowCloser(bridge._window)
+    events = getattr(bridge._window, "events", None)
+    if events is not None:
+        events.closing += closer.on_closing
     try:
         webview.start(private_mode=False, storage_path=storage)
     except webview.errors.WebViewException as exc:

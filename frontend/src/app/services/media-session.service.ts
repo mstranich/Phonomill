@@ -1,9 +1,10 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import { ReferenceMedia } from '../platform/platform.tokens';
 import { ByteSource, HttpMediaSource, MediaSource } from '../utils/byte-source';
 import { buildCues, formatSrt } from '../utils/cues';
 import { EngineClient } from './engine-client.service';
+import { ProjectDoc, ProjectSync } from './project-sync.service';
 import { SessionStore } from './session-store.service';
 
 export type VideoMode = 'inline' | 'pip' | 'hidden';
@@ -42,6 +43,29 @@ export interface SavedSegmentInput {
 export class MediaSessionService {
   private readonly store = inject(SessionStore);
   private readonly engine = inject(EngineClient);
+  private readonly projects = inject(ProjectSync);
+
+  constructor() {
+    effect(() => {
+      const ref = this.projects.ref();
+      if (!ref) return;
+      const words = this.words();
+      const blocks = this.completedBlocks();
+      this.projects.schedule({
+        version: 1,
+        media: { name: this.mediaName() ?? '' },
+        duration: this.duration(),
+        model: this.engine.activeSpeechOptions().model,
+        language: this.language(),
+        words: words.map((w) => ({ text: w.text, start: w.start, end: w.end, speaker: w.speaker })),
+        speakers: [...this.speakers()],
+        completed: blocks.map((b) => ({ start: b.start, end: b.end })),
+        complete: !this.isPartial(),
+        savedAt: Date.now(),
+        revision: 0,
+      });
+    });
+  }
 
   readonly documentId = signal(0);
   readonly activeKey = signal<string | null>(null);
@@ -134,11 +158,32 @@ export class MediaSessionService {
 
   openReference(media: ReferenceMedia): void {
     const source = new HttpMediaSource(media.name, media.url, media.size);
-    this.openDocument(source, media.url, media.video);
+    // References wait for the project load; the legacy store is only a fallback.
+    this.openDocument(source, media.url, media.video, false);
     this.activeReference = media;
+    const docId = this.documentId();
+    void this.projects.begin(media.ref, media.release).then((doc) => {
+      if (docId !== this.documentId()) return;
+      if (doc) this.applyProject(doc);
+      else void this.restoreSavedForFile(source, docId);
+    });
   }
 
-  private openDocument(source: MediaSource, url: string, video: boolean): void {
+  private applyProject(doc: ProjectDoc): void {
+    this.words.set(doc.words.map((w, i) => ({ ...w, id: i })));
+    this.speakers.set(doc.speakers.length ? [...doc.speakers] : ['Speaker 1']);
+    this.completedBlocks.set(doc.completed.map((b) => ({ ...b })));
+    this.isPartial.set(!doc.complete);
+    this.language.set(doc.language);
+    if (doc.duration > this.duration()) this.duration.set(doc.duration);
+  }
+
+  private openDocument(
+    source: MediaSource,
+    url: string,
+    video: boolean,
+    restoreStore = true,
+  ): void {
     this.stopAudioElement();
     this.releaseDocument();
     this.engine.rightNotice.set('');
@@ -164,7 +209,9 @@ export class MediaSessionService {
     if (!video) {
       this.attachAudioElement(url);
     }
-    void this.restoreSavedForFile(source, docId);
+    if (restoreStore) {
+      void this.restoreSavedForFile(source, docId);
+    }
   }
 
   private async restoreSavedForFile(source: ByteSource, docId: number): Promise<void> {
@@ -547,6 +594,10 @@ export class MediaSessionService {
   }
 
   private releaseDocument(): void {
+    this.activeReference = null;
+    // Close the outgoing session: flush any pending save, then release its
+    // reference. Never blocks the incoming document.
+    this.projects.closeCurrent();
     const prev = this.objectUrl();
     if (prev) {
       if (prev.startsWith('blob:')) {
@@ -554,8 +605,5 @@ export class MediaSessionService {
       }
       this.objectUrl.set(null);
     }
-    const reference = this.activeReference;
-    this.activeReference = null;
-    reference?.release();
   }
 }

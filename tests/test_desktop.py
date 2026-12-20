@@ -193,3 +193,56 @@ def test_server_outlives_window(clip, monkeypatch, tmp_path):
         uvicorn_server.should_exit = True
         thread.join(timeout=15)
     assert not thread.is_alive()
+
+
+class EvalWindow:
+    def __init__(self, hang=0, callback=True):
+        self.hang = hang
+        self.callback = callback
+        self.destroyed = False
+        self.eval_calls = 0
+
+    def evaluate_js(self, script, callback=None):
+        self.eval_calls += 1
+        if self.hang:
+            time.sleep(self.hang)
+        if callback and self.callback:
+            callback(None)
+
+    def destroy(self):
+        self.destroyed = True
+
+
+def wait_destroyed(win, timeout=2.0):
+    deadline = time.monotonic() + timeout
+    while not win.destroyed and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return win.destroyed
+
+
+def test_closing_cancels_first_event_and_destroys_after_flush():
+    win = EvalWindow()
+    closer = desktop.WindowCloser(win, timeout=1.0)
+    assert closer.on_closing() is False
+    assert wait_destroyed(win)
+    assert win.eval_calls == 1
+    # After the flush the close is no longer cancelled.
+    assert closer.on_closing() is None
+
+
+def test_closing_is_bounded_when_page_hangs():
+    win = EvalWindow(callback=False)
+    closer = desktop.WindowCloser(win, timeout=0.2)
+    started = time.perf_counter()
+    assert closer.on_closing() is False
+    assert wait_destroyed(win, timeout=1.0)
+    assert time.perf_counter() - started < 1.0
+
+
+def test_second_close_click_while_waiting_does_nothing():
+    win = EvalWindow(callback=False)
+    closer = desktop.WindowCloser(win, timeout=1.0)
+    assert closer.on_closing() is False
+    assert closer.on_closing() is False
+    time.sleep(0.1)
+    assert win.eval_calls == 1
