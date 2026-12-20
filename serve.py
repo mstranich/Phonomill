@@ -11,7 +11,10 @@ from earforge.catalog import FILES, install, inventory
 def main():
     parser = argparse.ArgumentParser(description="Earforge")
     parser.add_argument("-p", "--port", type=int, help="Default: first free port from 8000 to 8009")
-    parser.add_argument("--no-open", action="store_true")
+    parser.add_argument(
+        "--webui", action="store_true", help="Open the browser instead of the desktop app"
+    )
+    parser.add_argument("--no-open", action="store_true", help="Start only the server")
     parser.add_argument("--host", choices=["localhost", "127.0.0.1"], default="127.0.0.1")
     sub = parser.add_subparsers()
     models = sub.add_parser("models")
@@ -49,9 +52,15 @@ def main():
         url = f"http://localhost:{port}/"
         print(f"Serving Earforge at {url}", flush=True)
         config = uvicorn.Config(app, host=args.host, port=port, ws_max_size=3000000, access_log=False)
-        if not args.no_open:
-            threading.Timer(1, webbrowser.open, args=(url,)).start()
-        uvicorn.Server(config).run(sockets=[listener])
+        server = uvicorn.Server(config)
+        if args.webui or args.no_open:
+            if not args.no_open:
+                threading.Timer(1, webbrowser.open, args=(url,)).start()
+            server.run(sockets=[listener])
+        else:
+            from earforge import desktop
+
+            desktop.run(server, [listener], url, desktop.storage_dir())
 
 
 if __name__ == "__main__":

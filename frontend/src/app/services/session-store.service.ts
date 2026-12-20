@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { ByteSource } from '../utils/byte-source';
 
 export interface StoredWord {
   readonly id: number;
@@ -151,11 +152,16 @@ export class SessionStore {
 
   private legacyImported = false;
 
-  async fingerprint(blob: Blob): Promise<string> {
+  /** Size plus the first and last MB, so identical bytes hash the same whatever the source. */
+  async fingerprint(source: ByteSource): Promise<string> {
     const MB = 1 << 20;
-    const size = new Uint8Array(new Float64Array([blob.size]).buffer);
-    const parts = [size, blob.slice(0, MB), blob.slice(Math.max(MB, blob.size - MB))];
-    const bytes = await new Blob(parts).arrayBuffer();
+    const size = new Uint8Array(new Float64Array([source.size]).buffer);
+    const head = new Uint8Array(await source.slice(0, MB).arrayBuffer());
+    const tail = new Uint8Array(await source.slice(Math.max(MB, source.size - MB)).arrayBuffer());
+    const bytes = new Uint8Array(size.length + head.length + tail.length);
+    bytes.set(size, 0);
+    bytes.set(head, size.length);
+    bytes.set(tail, size.length + head.length);
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return Array.from(hash.subarray(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
   }

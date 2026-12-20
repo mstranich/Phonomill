@@ -8,6 +8,8 @@ CPU tests ran on December 15, 2026 on Windows with a Core i9-13900K, Node 26.5.0
 
 [Python backend and offline WebUI checks](migration.md) · Card 004
 
+[Desktop host evaluation on Windows](desktop.md) · Card 008
+
 ## Findings
 
 | Decision | Evidence |

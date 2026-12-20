@@ -1,5 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subject } from 'rxjs';
+import { ReferenceMedia } from '../platform/platform.tokens';
+import { ByteSource, HttpMediaSource, MediaSource } from '../utils/byte-source';
 import { buildCues, formatSrt } from '../utils/cues';
 import { EngineClient } from './engine-client.service';
 import { SessionStore } from './session-store.service';
@@ -48,7 +50,7 @@ export class MediaSessionService {
   readonly mediaName = signal<string | null>(null);
   readonly objectUrl = signal<string | null>(null);
   readonly isVideo = signal(false);
-  readonly file = signal<File | null>(null);
+  readonly file = signal<MediaSource | null>(null);
   readonly waveformPeaks = signal<Float32Array | null>(null);
 
   readonly playing = signal(false);
@@ -71,6 +73,7 @@ export class MediaSessionService {
   readonly seek$ = new Subject<number>();
 
   private audioEl: HTMLAudioElement | null = null;
+  private activeReference: ReferenceMedia | null = null;
 
   readonly cues = computed(() => buildCues(this.words()));
 
@@ -124,20 +127,30 @@ export class MediaSessionService {
   });
 
   openLocalFile(file: File): void {
-    this.stopAudioElement();
-    this.releaseObjectUrl();
-    this.engine.rightNotice.set('');
-    this.engine.lastTiming.set(null);
     const url = URL.createObjectURL(file);
     const video = file.type.startsWith('video/') || /\.(mp4|webm|mkv|mov|m4v)$/i.test(file.name);
+    this.openDocument(file, url, video);
+  }
+
+  openReference(media: ReferenceMedia): void {
+    const source = new HttpMediaSource(media.name, media.url, media.size);
+    this.openDocument(source, media.url, media.video);
+    this.activeReference = media;
+  }
+
+  private openDocument(source: MediaSource, url: string, video: boolean): void {
+    this.stopAudioElement();
+    this.releaseDocument();
+    this.engine.rightNotice.set('');
+    this.engine.lastTiming.set(null);
     this.documentId.update((n) => n + 1);
     const docId = this.documentId();
     this.activeKey.set(null);
     this.isPartial.set(false);
     this.pendingLiveDecision.set(false);
     this.mode.set('file');
-    this.mediaName.set(file.name);
-    this.file.set(file);
+    this.mediaName.set(source.name);
+    this.file.set(source);
     this.objectUrl.set(url);
     this.isVideo.set(video);
     this.waveformPeaks.set(null);
@@ -151,12 +164,12 @@ export class MediaSessionService {
     if (!video) {
       this.attachAudioElement(url);
     }
-    void this.restoreSavedForFile(file, docId);
+    void this.restoreSavedForFile(source, docId);
   }
 
-  private async restoreSavedForFile(file: File, docId: number): Promise<void> {
+  private async restoreSavedForFile(source: ByteSource, docId: number): Promise<void> {
     try {
-      const fp = await this.store.fingerprint(file);
+      const fp = await this.store.fingerprint(source);
       const saved = await this.store.findByFingerprint(fp, 'q4');
       if (!saved || docId !== this.documentId() || this.words().length > 0) return;
       this.activeKey.set(saved.key);
@@ -187,7 +200,7 @@ export class MediaSessionService {
     undecidedLive = false,
   ): void {
     this.stopAudioElement();
-    this.releaseObjectUrl();
+    this.releaseDocument();
     this.engine.rightNotice.set('');
     this.engine.lastTiming.set(null);
     this.documentId.update((n) => n + 1);
@@ -220,7 +233,7 @@ export class MediaSessionService {
       label ??
       `Recording ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
     this.stopAudioElement();
-    this.releaseObjectUrl();
+    this.releaseDocument();
     this.engine.rightNotice.set('');
     this.engine.lastTiming.set(null);
     this.documentId.update((n) => n + 1);
@@ -253,7 +266,7 @@ export class MediaSessionService {
 
   attachRecordedAudio(wavBlob: Blob, pcm: Float32Array): void {
     this.stopAudioElement();
-    this.releaseObjectUrl();
+    this.releaseDocument();
     const url = URL.createObjectURL(wavBlob);
     this.objectUrl.set(url);
     this.isVideo.set(false);
@@ -396,7 +409,7 @@ export class MediaSessionService {
 
   openRemoteAudio(title: string, url: string): void {
     this.stopAudioElement();
-    this.releaseObjectUrl();
+    this.releaseDocument();
     this.documentId.update((n) => n + 1);
     this.activeKey.set(null);
     this.isPartial.set(false);
@@ -533,11 +546,16 @@ export class MediaSessionService {
     }
   }
 
-  private releaseObjectUrl(): void {
+  private releaseDocument(): void {
     const prev = this.objectUrl();
     if (prev) {
-      URL.revokeObjectURL(prev);
+      if (prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev);
+      }
       this.objectUrl.set(null);
     }
+    const reference = this.activeReference;
+    this.activeReference = null;
+    reference?.release();
   }
 }

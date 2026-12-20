@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { ReferenceMedia } from '../platform/platform.tokens';
 import { MediaSessionService } from './media-session.service';
 
 describe('MediaSessionService', () => {
@@ -26,5 +27,28 @@ describe('MediaSessionService', () => {
     const turn = service.turns()[0];
     service.reassignTurnSpeaker(turn, 1);
     expect(service.words().every((w) => w.speaker === 1)).toBe(true);
+  });
+
+  it('openReference plays the URL directly and releases the reference once', () => {
+    const release = vi.fn();
+    const media: ReferenceMedia = {
+      source: 'reference',
+      name: 'clip.mp3',
+      ref: 'r1',
+      url: '/api/media/r1',
+      size: 100,
+      video: false,
+      release,
+    };
+    const createUrl = URL.createObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:test');
+    try {
+      service.openReference(media);
+      expect(service.objectUrl()).toBe('/api/media/r1');
+      service.openLocalFile(new File([new Uint8Array(4)], 'other.wav'));
+      expect(release).toHaveBeenCalledTimes(1);
+    } finally {
+      URL.createObjectURL = createUrl;
+    }
   });
 });

@@ -1,4 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { MediaSource } from '../utils/byte-source';
 import { encodeWav16k, labelled, splitAudio } from '../utils/cues';
 import { decodeAudio } from '../utils/decode';
 import { EngineClient } from './engine-client.service';
@@ -122,7 +123,7 @@ export class SpeechSessionService {
     return out;
   }
 
-  async transcribeFile(file: File, resume = false): Promise<void> {
+  async transcribeFile(source: MediaSource, resume = false): Promise<void> {
     if (this.busy()) return;
     const seq = ++this.jobSeq;
     const docId = this.session.documentId();
@@ -142,7 +143,7 @@ export class SpeechSessionService {
 
     let pcm: Float32Array;
     try {
-      pcm = await decodeAudio(file);
+      pcm = await decodeAudio(source);
     } catch (err) {
       if (seq !== this.jobSeq) return;
       this.error.set(
@@ -163,7 +164,7 @@ export class SpeechSessionService {
       this.session.duration.set(totalSec);
     }
 
-    const fp = await this.store.fingerprint(file).catch(() => `${file.name}-${file.size}`);
+    const fp = await this.store.fingerprint(source).catch(() => `${source.name}-${source.size}`);
     const saveKey = `${fp}|${opts.model}|auto|verbatim`;
     this.activeSaveKey = saveKey;
     this.session.activeKey.set(saveKey);
@@ -265,7 +266,7 @@ export class SpeechSessionService {
         void this.store.saveTranscript(
           {
             key: saveKey,
-            name: file.name,
+            name: source.name,
             model: opts.model,
             complete: false,
             durationSec: totalSec,
@@ -287,7 +288,7 @@ export class SpeechSessionService {
         await this.store.saveTranscript(
           {
             key: saveKey,
-            name: file.name,
+            name: source.name,
             model: opts.model,
             complete: allDone,
             durationSec: totalSec,

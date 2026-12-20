@@ -1,12 +1,12 @@
 # Earforge
 
-Earforge is a local speech transcription and video subtitling tool under development. Planned features include a desktop app and batch processing.
+Earforge is a local speech transcription and video subtitling tool under development. A desktop window hosts the same app; planned features include batch processing.
 
 [User guide](docs/user-guide/README.md) · [Visual design](docs/design/README.md) · [LeanSpec board](specs/README.md) · [Research](docs/research/README.md)
 
 ## Current features
 
-The server has two WebUIs. The Angular one opens at `/` and needs a [build](frontend/README.md). The original one, based on Earshot, remains at `/legacy/` until the [migration](specs/007-angular-webui/README.md) reaches parity.
+The server has two WebUIs. The Angular one opens at `/` and needs a [build](frontend/README.md). The original one, based on Earshot, remains at `/legacy/` until the [migration](specs/007-angular-webui/README.md) reaches parity. On Windows the launcher opens a desktop window that hosts the same Angular build.
 
 Transcribe files, microphone input or tab audio, follow words during playback, label speakers, translate transcripts and export text or subtitles.
 
@@ -18,7 +18,7 @@ The tested setup uses uv, Python 3.12 and Chrome. GPU inference requires a CUDA 
 .\serve.ps1
 ```
 
-The launcher opens the browser and prints the URL. It selects the first free port from 8000 through 8009. Use a fixed port to keep the same origin. Transcripts, speaker names and preferences belong to each browser profile and origin, including the port. All ports share the models on disk.
+The launcher opens the desktop window by default and selects the first free port from 8000 through 8009. `--webui` opens the browser and prints the URL. `--no-open` starts only the server. Closing the window leaves the server running until Ctrl+C. Use a fixed port to keep the same origin. Transcripts, speaker names and preferences belong to each browser profile and origin, including the port. All ports share the models on disk.
 
 ```powershell
 .\serve.ps1 --port 8001 --no-open

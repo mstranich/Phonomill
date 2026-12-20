@@ -18,6 +18,7 @@ dependencies=[
     "nvidia-ml-py>=13.620.70",
     "python-multipart>=0.0.34",
     "wasmtime>=51.0.0",
+    "pywebview>=6.2.1",
 ]
 [dependency-groups]
 dev=[

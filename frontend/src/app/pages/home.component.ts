@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
+import { OpenedMedia, PLATFORM_ADAPTER } from '../platform/platform.tokens';
 import { EngineClient } from '../services/engine-client.service';
 import { MediaSessionService } from '../services/media-session.service';
 import { PackageClient } from '../services/package-client.service';
@@ -62,6 +62,13 @@ import { SpeechSessionService } from '../services/speech-session.service';
           @if (!nanoInstalled() && !nanoDownloading()) {
             <button type="button" class="btn" (click)="downloadNano()">Download now</button>
           }
+        </section>
+      }
+
+      @if (openError()) {
+        <section class="card pad alert row" role="alert">
+          <span class="err fill">{{ openError() }}</span>
+          <button type="button" class="btn" (click)="openError.set(null)">Dismiss</button>
         </section>
       }
 
@@ -141,6 +148,7 @@ export class HomeComponent implements OnInit {
   private readonly speech = inject(SpeechSessionService);
   private readonly router = inject(Router);
   protected readonly lastOpened = signal<string | null>(null);
+  protected readonly openError = signal<string | null>(null);
 
   protected readonly hasRecent = computed(() => this.store.transcripts().length > 0);
   protected readonly gpuName = computed(() => this.engine.usage()?.gpu ?? null);
@@ -227,20 +235,28 @@ export class HomeComponent implements OnInit {
   }
 
   async openFile(): Promise<void> {
-    const media = await this.platform.openMedia();
-    if (!media?.file) {
+    let media: OpenedMedia | null;
+    try {
+      media = await this.platform.openMedia();
+    } catch (err) {
+      this.openError.set(err instanceof Error ? err.message : 'Could not open the file.');
       return;
     }
+    if (!media) return;
     if (!(await this.prepareDocumentSwitch())) {
-      if (media.objectUrl) {
-        URL.revokeObjectURL(media.objectUrl);
+      if (media.source === 'file') {
+        if (media.objectUrl) URL.revokeObjectURL(media.objectUrl);
+      } else {
+        media.release();
       }
       return;
     }
     this.lastOpened.set(media.name);
-    this.session.openLocalFile(media.file);
-    if (media.objectUrl) {
-      URL.revokeObjectURL(media.objectUrl);
+    if (media.source === 'file') {
+      this.session.openLocalFile(media.file);
+      if (media.objectUrl) URL.revokeObjectURL(media.objectUrl);
+    } else {
+      this.session.openReference(media);
     }
     await this.router.navigateByUrl('/editor');
   }

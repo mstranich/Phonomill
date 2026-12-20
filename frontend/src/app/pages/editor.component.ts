@@ -254,6 +254,13 @@ import { SubtitleCue } from '../utils/cues';
           </section>
         }
 
+        @if (exportError()) {
+          <section class="card pad row alert" role="alert">
+            <span class="err fill">{{ exportError() }}</span>
+            <button type="button" class="btn" (click)="exportError.set(null)">Dismiss</button>
+          </section>
+        }
+
         @if (translator.error()) {
           <section class="card pad row alert" role="alert">
             <span class="err fill">{{ translator.error() }}</span>
@@ -1119,6 +1126,7 @@ export class EditorComponent implements OnInit {
   protected readonly liveSource = signal<LiveSource>('mic');
   protected readonly selectedDeviceId = signal('');
   protected readonly copied = signal(false);
+  protected readonly exportError = signal<string | null>(null);
   protected readonly openMenu = signal<'options' | 'translate' | 'export' | null>(null);
   protected readonly selectionRange = signal<{ start: number; end: number } | null>(null);
   protected readonly translations = signal<Record<number, string>>({});
@@ -1399,21 +1407,25 @@ export class EditorComponent implements OnInit {
   protected async exportSrt(): Promise<void> {
     this.openMenu.set(null);
     const base = (this.session.mediaName() ?? 'transcript').replace(/\.[^.]+$/, '');
-    await this.platform.save({
-      filename: `${base}.srt`,
-      content: this.session.buildSrt(),
-      mimeType: 'text/plain;charset=utf-8',
-    });
+    await this.saveExport(`${base}.srt`, this.session.buildSrt(), 'text/plain;charset=utf-8');
   }
 
   protected async exportJson(): Promise<void> {
     this.openMenu.set(null);
     const base = (this.session.mediaName() ?? 'transcript').replace(/\.[^.]+$/, '');
-    await this.platform.save({
-      filename: `${base}.json`,
-      content: this.session.buildJson(),
-      mimeType: 'application/json;charset=utf-8',
-    });
+    await this.saveExport(
+      `${base}.json`,
+      this.session.buildJson(),
+      'application/json;charset=utf-8',
+    );
+  }
+
+  private async saveExport(filename: string, content: string, mimeType: string): Promise<void> {
+    try {
+      await this.platform.save({ filename, content, mimeType });
+    } catch (err) {
+      this.exportError.set(err instanceof Error ? err.message : 'Could not save the file.');
+    }
   }
 
   protected formatClock(seconds: number): string {

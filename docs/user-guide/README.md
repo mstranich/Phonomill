@@ -41,7 +41,7 @@ The FFmpeg check should print `fd` under the supported protocols. The model list
 .\serve.ps1 --port 8001
 ~~~
 
-Keep this terminal open. The browser opens at [localhost:8001](http://localhost:8001/). Use a second terminal for API requests. For API-only use, add `--no-open` to the launch command. Press **Ctrl+C** in the server terminal to stop Earforge after your requests finish.
+Keep this terminal open. The desktop window opens by default and hosts the same app. Use `--webui` to open the browser at [localhost:8001](http://localhost:8001/) instead, or `--no-open` to start only the server. Closing the window leaves the server running until you press **Ctrl+C** in this terminal. Use a second terminal for API requests.
 
 If you change the port, replace `8001` in all examples. Open the same browser profile, hostname and port each time to access saved transcripts, names and preferences.
 
@@ -57,6 +57,8 @@ Open **Change** to choose the speech model and device. **CPU** uses system RAM. 
 The server remembers engine choices until it stops. Other clients can use another model or device. Incompatible jobs wait for the current session to finish.
 
 ## Use the WebUI
+
+The desktop window (the default launcher) and the browser show the same WebUI.
 
 1. Select **Change**, choose **Nano** and **CPU**, then **Load**. Wait for the ready message. Changing the engine keeps the current media and transcript open.
 2. Select **Media** and **Run ahead** to process the full file as quickly as possible. Choose **Play along** instead to listen as the transcript appears.
@@ -107,12 +109,9 @@ The project development environment includes the OpenAI SDK. Save this example a
 ~~~python
 from openai import OpenAI
 
-with OpenAI(base_url="http://127.0.0.1:8001/v1", api_key="local",
-            timeout=3600, max_retries=0) as client:
+with OpenAI(base_url="http://127.0.0.1:8001/v1", api_key="local", timeout=3600, max_retries=0) as client:
     with open("assets/bench.wav", "rb") as audio:
-        result = client.audio.transcriptions.create(
-            model="nano", file=audio, language="en"
-        )
+        result = client.audio.transcriptions.create(model="nano", file=audio, language="en")
     print(result.text)
 ~~~
 

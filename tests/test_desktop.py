@@ -1,0 +1,195 @@
+"""Desktop bridge and routes, exercised through a fake window (no GUI)."""
+
+import socket
+import threading
+import time
+import wave
+
+import httpx
+import pytest
+import uvicorn
+import webview
+from fastapi.testclient import TestClient
+
+from earforge import app as server
+from earforge import desktop, media
+
+client = TestClient(server.app)
+SERVER = "http://localhost:9000/"
+DESKTOP = "http://localhost:9000/desktop/"
+
+
+@pytest.fixture
+def clip(tmp_path):
+    path = tmp_path / "clip.wav"
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(16000)
+        f.writeframes(b"\x01\x02" * 4000)
+    return path
+
+
+class FakeWindow:
+    def __init__(self, url=DESKTOP, dialogs=None):
+        self.url = url
+        self.dialogs = list(dialogs or [])
+        self.calls = []
+
+    def get_current_url(self):
+        return self.url
+
+    def create_file_dialog(
+        self, dialog_type, directory="", allow_multiple=False, save_filename="", file_types=()
+    ):
+        self.calls.append({"type": dialog_type, "directory": directory, "save": save_filename})
+        return self.dialogs.pop(0) if self.dialogs else None
+
+
+def bridge_for(window):
+    bridge = desktop.Bridge(SERVER)
+    bridge._window = window
+    return bridge
+
+
+def test_public_attributes():
+    public = {name for name in vars(desktop.Bridge) if not name.startswith("_")}
+    assert public == {"open_media", "save", "release"}
+
+
+def test_open_media(clip):
+    window = FakeWindow(dialogs=[(str(clip),)])
+    result = bridge_for(window).open_media()
+    assert result and result["name"] == "clip.wav"
+    assert window.calls[0]["directory"] == ""
+
+
+def test_open_media_cancel():
+    assert bridge_for(FakeWindow()).open_media() is None
+
+
+def test_save_overwrite(tmp_path):
+    target = tmp_path / "out.srt"
+    target.write_text("old", encoding="utf8")
+    window = FakeWindow(dialogs=[(str(target),)])
+    assert bridge_for(window).save("out.srt", "new\n") is True
+    assert target.read_text(encoding="utf8") == "new\n"
+
+
+def test_save_cancel():
+    assert bridge_for(FakeWindow(dialogs=[None])).save("out.srt", "x") is False
+
+
+def test_save_traversal(tmp_path):
+    target = tmp_path / "x.srt"
+    window = FakeWindow(dialogs=[(str(target),)])
+    assert bridge_for(window).save("..\\..\\x.srt", "data\n") is True
+    assert window.calls[-1]["save"] == "x.srt"
+    assert target.read_text(encoding="utf8") == "data\n"
+
+
+def test_save_preserves_lf_and_unicode(tmp_path):
+    target = tmp_path / "out.srt"
+    window = FakeWindow(dialogs=[(str(target),)])
+    content = "héllo\nwörld\n"
+    assert bridge_for(window).save("out.srt", content) is True
+    assert target.read_bytes() == content.encode("utf8")
+    assert b"\r\n" not in target.read_bytes()
+
+
+def test_save_starts_in_media_folder(clip, tmp_path):
+    target = tmp_path / "out.srt"
+    window = FakeWindow(dialogs=[(str(clip),), (str(target),)])
+    bridge = bridge_for(window)
+    bridge.open_media()
+    assert bridge.save("out.srt", "hi\n") is True
+    assert window.calls[-1]["directory"] == str(clip.parent)
+
+
+def test_release(clip):
+    bridge = bridge_for(FakeWindow())
+    ref = media.refs.register(clip)["ref"]
+    bridge.release(ref)
+    with pytest.raises(KeyError):
+        media.refs.resolve(ref)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8000/desktop/",
+        "http://127.0.0.1:9000/desktop/",
+        "https://localhost:9000/desktop/",
+        "http://localhost:9000/",
+    ],
+)
+def test_origin_rejects(url):
+    bridge = bridge_for(FakeWindow(url))
+    with pytest.raises(PermissionError):
+        bridge.open_media()
+
+
+def test_origin_accepts_desktop():
+    bridge_for(FakeWindow())._desktop_origin()
+
+
+@pytest.fixture
+def dist(tmp_path, monkeypatch):
+    (tmp_path / "index.html").write_text("<app-root></app-root>", encoding="utf8")
+    (tmp_path / "main.js").write_text("console.log(1)", encoding="utf8")
+    monkeypatch.setattr(server, "_desktop_dist_dir", lambda: tmp_path)
+
+
+def test_desktop_redirect():
+    res = client.get("/desktop", follow_redirects=False)
+    assert res.status_code == 307 and res.headers["location"] == "/desktop/"
+
+
+def test_desktop_serves(dist):
+    assert "app-root" in client.get("/desktop/").text
+    assert "app-root" in client.get("/desktop/home").text
+    assert client.get("/desktop/main.js").text == "console.log(1)"
+    assert client.get("/desktop/missing.js").status_code == 404
+
+
+def test_desktop_missing_build(monkeypatch):
+    monkeypatch.setattr(server, "_desktop_dist_dir", lambda: None)
+    assert client.get("/desktop/").status_code == 503
+    assert client.get("/desktop/main.js").status_code == 404
+
+
+def test_server_outlives_window(clip, monkeypatch, tmp_path):
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    url = f"http://localhost:{listener.getsockname()[1]}/"
+    uvicorn_server = uvicorn.Server(uvicorn.Config(server.app, access_log=False))
+    ref = media.refs.register(clip)["ref"]
+    seen = {}
+
+    def create_window(title, target, js_api, **kwargs):
+        seen.update(target=target, api=js_api)
+        return FakeWindow(target)
+
+    def start(**kwargs):
+        seen["private"] = kwargs["private_mode"]
+        seen["open"] = httpx.get(f"{url}api/media/{ref}").status_code
+
+    monkeypatch.setattr(webview, "create_window", create_window)
+    monkeypatch.setattr(webview, "start", start)
+    thread = threading.Thread(
+        target=desktop.run, args=(uvicorn_server, [listener], url, str(tmp_path)), daemon=True
+    )
+    thread.start()
+    try:
+        deadline = time.monotonic() + 15
+        while media.refs._items and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert seen["open"] == 200 and seen["private"] is False
+        assert seen["target"] == url + "desktop/" and isinstance(seen["api"], desktop.Bridge)
+        assert thread.is_alive()
+        assert httpx.get(f"{url}api/engine").status_code == 200
+        assert httpx.get(f"{url}api/media/{ref}").status_code == 404
+    finally:
+        uvicorn_server.should_exit = True
+        thread.join(timeout=15)
+    assert not thread.is_alive()

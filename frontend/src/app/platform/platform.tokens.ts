@@ -2,13 +2,24 @@ import { InjectionToken } from '@angular/core';
 
 export type PlatformTarget = 'browser' | 'desktop';
 
-export interface OpenedMedia {
-  readonly source: 'file' | 'reference';
-  readonly name: string;
-  readonly file?: File;
-  readonly ref?: string;
-  readonly objectUrl?: string;
-}
+export type OpenedMedia =
+  | {
+      source: 'file';
+      name: string;
+      file: File;
+      objectUrl?: string;
+    }
+  | {
+      source: 'reference';
+      name: string;
+      ref: string;
+      url: string;
+      size: number;
+      video: boolean;
+      release(): void;
+    };
+
+export type ReferenceMedia = Extract<OpenedMedia, { source: 'reference' }>;
 
 export interface CaptureCapabilities {
   readonly microphone: boolean;

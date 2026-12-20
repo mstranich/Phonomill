@@ -25,6 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import catalog, streaming, transcriptions
 from .bergamot import Translator
 from .catalog import ROOT
+from .media import Expired, refs
 from .runtime import Busy, Runtime
 
 
@@ -82,18 +83,38 @@ async def headers(req: Request, call_next):
 
 BUILD_MISSING = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Earforge</title>
 <h1>The WebUI has not been built</h1>
-<p>Run <code>npm ci</code> and <code>npm run build:browser</code> in <code>frontend</code>, then reload.</p>
+<p>Run <code>npm ci</code> and <code>npm run build:browser</code> or <code>npm run build:desktop</code> in <code>frontend</code>, then reload.</p>
 <p>The <a href="/legacy/">original WebUI</a> works without a build.</p></html>"""
 _ANGULAR_ROUTES = {"", "home", "editor", "online", "batch", "folders", "api", "settings"}
 
 
-def _angular_dist_dir():
-    base = ROOT / "frontend" / "dist" / "browser"
+def _resolve_dist(base):
     nested = base / "browser"
     if (nested / "index.html").is_file():
         return nested
     if (base / "index.html").is_file():
         return base
+    return None
+
+
+def _angular_dist_dir():
+    return _resolve_dist(ROOT / "frontend" / "dist" / "browser")
+
+
+def _desktop_dist_dir():
+    return _resolve_dist(ROOT / "frontend" / "dist" / "desktop")
+
+
+def _serve_dist(dist_dir, rel):
+    """Serve rel from dist_dir, or None when it is neither a route nor a file."""
+    if rel in _ANGULAR_ROUTES:
+        if dist_dir is None:
+            return HTMLResponse(BUILD_MISSING, 503)
+        return FileResponse(dist_dir / "index.html")
+    if dist_dir is not None:
+        candidate = (dist_dir / rel).resolve()
+        if candidate.parent == dist_dir.resolve() and candidate.is_file():
+            return FileResponse(candidate)
     return None
 
 
@@ -109,20 +130,47 @@ def legacy():
     return FileResponse(ROOT / "index.html")
 
 
+# Registered before the catch-all so /desktop and its files win over /{path}.
+@app.get("/desktop")
+def desktop_root():
+    return RedirectResponse("/desktop/")
+
+
+@app.get("/desktop/")
+@app.get("/desktop/{path}")
+def desktop(path: str = ""):
+    res = _serve_dist(_desktop_dist_dir(), path)
+    if res is None:
+        raise HTTPException(404)
+    return res
+
+
 # One segment only: nested paths such as /api/engine keep their own routes and 404s.
 @app.get("/")
 @app.get("/{path}")
 def webui(path: str = ""):
-    dist_dir = _angular_dist_dir()
-    if path in _ANGULAR_ROUTES:
-        if dist_dir is None:
-            return HTMLResponse(BUILD_MISSING, 503)
-        return FileResponse(dist_dir / "index.html")
-    if dist_dir is not None:
-        candidate = (dist_dir / path).resolve()
-        if candidate.parent == dist_dir.resolve() and candidate.is_file():
-            return FileResponse(candidate)
-    raise HTTPException(404)
+    res = _serve_dist(_angular_dist_dir(), path)
+    if res is None:
+        raise HTTPException(404)
+    return res
+
+
+# Media is served straight from disk; the ref hides the path and Range lets players seek.
+@app.get("/api/media/{ref}")
+@app.head("/api/media/{ref}")
+def media(ref: str, request: Request):
+    if not same_origin(request):
+        raise HTTPException(403)
+    site = request.headers.get("sec-fetch-site")
+    if site is not None and site not in ("same-origin", "none"):
+        raise HTTPException(403)
+    try:
+        path = refs.resolve(ref)
+    except KeyError:
+        raise HTTPException(404)
+    except Expired:
+        raise HTTPException(410)
+    return FileResponse(path)
 
 
 @app.get("/api/models")

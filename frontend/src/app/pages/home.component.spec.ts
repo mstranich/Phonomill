@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { PLATFORM_ADAPTER, PlatformAdapter } from '../platform/platform.tokens';
+import { ReferenceMedia, PLATFORM_ADAPTER, PlatformAdapter } from '../platform/platform.tokens';
 import { MediaSessionService } from '../services/media-session.service';
 import { SessionStore } from '../services/session-store.service';
 import { SpeechSessionService } from '../services/speech-session.service';
@@ -104,5 +104,51 @@ describe('HomeComponent (D1-D3 regressions)', () => {
 
     expect(stopSpy).toHaveBeenCalledTimes(4);
     expect(cancelSpy).not.toHaveBeenCalled();
+  });
+
+  it('openFile passes reference media to openReference', async () => {
+    const media: ReferenceMedia = {
+      source: 'reference',
+      name: 'clip.mp3',
+      ref: 'r1',
+      url: '/api/media/r1',
+      size: 100,
+      video: false,
+      release: vi.fn(),
+    };
+    vi.mocked(platform.openMedia).mockResolvedValue(media);
+    const openReference = vi.spyOn(session, 'openReference');
+    speech.state.set('idle');
+
+    await component.openFile();
+    expect(openReference).toHaveBeenCalledWith(media);
+  });
+
+  it('openFile releases a reference when the document switch is cancelled', async () => {
+    const release = vi.fn();
+    const media: ReferenceMedia = {
+      source: 'reference',
+      name: 'clip.mp3',
+      ref: 'r1',
+      url: '/api/media/r1',
+      size: 100,
+      video: false,
+      release,
+    };
+    vi.mocked(platform.openMedia).mockResolvedValue(media);
+    const openReference = vi.spyOn(session, 'openReference');
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    speech.state.set('recording');
+
+    await component.openFile();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(openReference).not.toHaveBeenCalled();
+  });
+
+  it('openFile shows a message when opening rejects', async () => {
+    vi.mocked(platform.openMedia).mockRejectedValue(new Error('boom'));
+    await component.openFile();
+    const state = component as unknown as { openError: () => string | null };
+    expect(state.openError()).toBe('boom');
   });
 });

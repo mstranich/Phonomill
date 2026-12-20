@@ -1,5 +1,7 @@
 // Decoding audio files to 16 kHz mono without holding the whole decoded file (ported from js/decode.js).
 
+import { ByteSource } from './byte-source';
+
 export const RATE = 16000;
 const BITRATES = [
   [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
@@ -37,17 +39,22 @@ export function frameHeader(b: Uint8Array, i: number): Mp3FrameHeader | null {
   return { sampleRate, perFrame: v1 ? 1152 : 576, size };
 }
 
-async function nextAgrees(blob: Blob, at: number, rate: number): Promise<boolean> {
-  if (at >= blob.size) return true;
-  const h = frameHeader(new Uint8Array(await blob.slice(at, at + 4).arrayBuffer()), 0);
+async function nextAgrees(
+  source: ByteSource,
+  at: number,
+  rate: number,
+  peek: (pos: number, len: number) => Promise<Uint8Array>,
+): Promise<boolean> {
+  if (at >= source.size) return true;
+  const h = frameHeader(await peek(at, 4), 0);
   return !!h && h.sampleRate === rate;
 }
 
 /** Finds the frames of an MP3 file, or returns null if it isn't one. Reads a few MB at a time. */
-export async function mp3Frames(blob: Blob): Promise<Mp3FrameIndex | null> {
+export async function mp3Frames(source: ByteSource): Promise<Mp3FrameIndex | null> {
   const STEP = 4 << 20;
   let at = 0;
-  let buf = new Uint8Array(await blob.slice(0, STEP).arrayBuffer());
+  let buf = new Uint8Array(await source.slice(0, STEP).arrayBuffer());
   if (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) {
     at = 10 + ((buf[6] << 21) | (buf[7] << 14) | (buf[8] << 7) | buf[9]) + (buf[5] & 0x10 ? 10 : 0);
   }
@@ -59,18 +66,24 @@ export async function mp3Frames(blob: Blob): Promise<Mp3FrameIndex | null> {
   let base = 0;
   const load = async (from: number) => {
     base = from;
-    buf = new Uint8Array(await blob.slice(from, from + STEP).arrayBuffer());
+    buf = new Uint8Array(await source.slice(from, from + STEP).arrayBuffer());
   };
+  // Serves bytes already in the loaded chunk, so HTTP sources are not queried once per frame.
+  const peek = async (pos: number, len: number): Promise<Uint8Array> =>
+      pos + len <= base + buf.length
+        ? buf.subarray(pos - base, pos - base + len)
+        : new Uint8Array(await source.slice(pos, pos + len).arrayBuffer());
   if (at >= buf.length) await load(at);
   let misses = 0;
-  while (at < blob.size) {
+  while (at < source.size) {
     if (at + 4 > base + buf.length) {
-      if (base + buf.length >= blob.size) break;
+      if (base + buf.length >= source.size) break;
       await load(at);
     }
     const h = frameHeader(buf, at - base);
     const ok =
-      !!h && (!rate ? await nextAgrees(blob, at + h.size, h.sampleRate) : h.sampleRate === rate);
+      !!h &&
+      (!rate ? await nextAgrees(source, at + h.size, h.sampleRate, peek) : h.sampleRate === rate);
     if (!ok) {
       if (n && ++misses > 64 << 10) break;
       at++;
@@ -90,7 +103,7 @@ export async function mp3Frames(blob: Blob): Promise<Mp3FrameIndex | null> {
       sizes = s;
     }
     offsets[n] = at;
-    sizes[n++] = Math.min(h.size, blob.size - at);
+    sizes[n++] = Math.min(h.size, source.size - at);
     at += h.size;
   }
   if (n < 2) return null;
@@ -144,7 +157,7 @@ export function bestLag(
 
 /** Decodes MP3 in pieces into 16 kHz mono to limit peak browser memory use. */
 export async function decodeMp3(
-  blob: Blob,
+  source: ByteSource,
   f: Mp3FrameIndex,
   onProgress?: (ratio: number) => void,
 ): Promise<Float32Array> {
@@ -167,7 +180,7 @@ export async function decodeMp3(
       const k1 = Math.min(n, k + step);
       const a = f.offsets[k0];
       const b = f.offsets[k1 - 1] + f.sizes[k1 - 1];
-      const piece = mono(await ctx.decodeAudioData(await blob.slice(a, b).arrayBuffer()));
+      const piece = mono(await ctx.decodeAudioData(await source.slice(a, b).arrayBuffer()));
       if (k === 0) {
         out.set(piece.subarray(0, Math.min(piece.length, out.length)));
         w = piece.length;
@@ -216,20 +229,20 @@ export async function decodeMp3(
 
 /** Any audio file to 16 kHz mono: MP3 in pieces, anything else in one go. */
 export async function decodeAudio(
-  blob: Blob,
+  source: ByteSource,
   onProgress?: (ratio: number) => void,
 ): Promise<Float32Array> {
-  const frames = await mp3Frames(blob).catch(() => null);
+  const frames = await mp3Frames(source).catch(() => null);
   if (frames) {
     try {
-      return await decodeMp3(blob, frames, onProgress);
+      return await decodeMp3(source, frames, onProgress);
     } catch {
       // fall back to full decode
     }
   }
   const ctx = new AudioContext({ sampleRate: RATE });
   try {
-    return mono(await ctx.decodeAudioData(await blob.arrayBuffer()));
+    return mono(await ctx.decodeAudioData(await source.arrayBuffer()));
   } finally {
     await ctx.close().catch(() => {});
   }

@@ -57,7 +57,7 @@
             },
             "desktop": {
               "outputPath": "dist/desktop",
-              "baseHref": "./",
+              "baseHref": "/desktop/",
               "outputHashing": "all",
               "fileReplacements": [
                 {
