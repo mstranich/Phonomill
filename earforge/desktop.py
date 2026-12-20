@@ -1,9 +1,10 @@
 """Desktop window and the narrow native bridge exposed to JavaScript.
 
 pywebview is imported lazily so this module imports on servers without a
-GUI toolkit. Only ``open_media``, ``save`` and ``release`` are public; pywebview
-exposes every public attribute of the js_api object, so everything else is
-prefixed with an underscore to keep it out of the JavaScript surface.
+GUI toolkit. Only ``open_media``, ``save``, ``release``, ``add_to_batch``
+and ``add_folder_to_batch`` are public; pywebview exposes every public
+attribute of the js_api object, so everything else is prefixed with an
+underscore to keep it out of the JavaScript surface.
 """
 
 import os
@@ -13,6 +14,7 @@ import time
 from pathlib import Path, PureWindowsPath
 from urllib.parse import urlsplit
 
+from . import batch
 from .media import AUDIO, VIDEO, refs
 
 START_TIMEOUT = 30
@@ -77,10 +79,15 @@ class WindowCloser:
 
 
 class Bridge:
-    def __init__(self, url):
+    def __init__(self, url, queue=None):
         self._window = None
         self._url = url
         self._media_dir = None
+        self._queue = queue
+
+    @property
+    def _batch(self):
+        return self._queue if self._queue is not None else batch.queue
 
     def _desktop_origin(self):
         current = urlsplit(self._window.get_current_url() or "")
@@ -106,6 +113,34 @@ class Bridge:
         path = result[0] if isinstance(result, (list, tuple)) else result
         self._media_dir = str(Path(path).parent)
         return refs.register(path)
+
+    def _pick(self, dialog_type, allow_multiple=False):
+        result = self._window.create_file_dialog(
+            dialog_type,
+            directory=self._media_dir or "",
+            allow_multiple=allow_multiple,
+            file_types=(_MEDIA_FILTER, "All files (*.*)"),
+        )
+        if not result:
+            return []
+        if isinstance(result, (list, tuple)):
+            return [str(item) for item in result]
+        return [str(result)]
+
+    def add_to_batch(self):
+        self._desktop_origin()
+        import webview
+
+        return self._batch.add(self._pick(webview.FileDialog.OPEN, allow_multiple=True))
+
+    def add_folder_to_batch(self):
+        self._desktop_origin()
+        import webview
+
+        picked = self._pick(webview.FileDialog.FOLDER, allow_multiple=False)
+        if not picked:
+            return None
+        return self._batch.add_folder(picked[0])
 
     def save(self, filename, content):
         self._desktop_origin()

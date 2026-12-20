@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import catalog, projects, streaming, transcriptions
+from . import batch, catalog, projects, streaming, transcriptions
 from .bergamot import Translator
 from .catalog import ROOT
 from .media import Expired, refs
@@ -33,9 +33,11 @@ from .runtime import Busy, Runtime
 
 @asynccontextmanager
 async def lifespan(app):
+    batch.queue.attach(runtime, lock=_PROJECT_LOCK)
     try:
         yield
     finally:
+        batch.queue.stop()
         runtime.unload()
 
 
@@ -241,6 +243,47 @@ def _stored_revision(path: Path) -> int:
         return -1
 
 
+_BATCH_ACTIONS = ("pause", "resume", "cancel", "retry", "remove", "replace")
+
+
+@app.get("/api/batch")
+def batch_list():
+    return batch.queue.list()
+
+
+@app.post("/api/batch/{job_id}/{action}")
+def batch_action(job_id: str, action: str):
+    if action not in _BATCH_ACTIONS or batch.queue.job(job_id) is None:
+        raise HTTPException(404, "No such job")
+    getattr(batch.queue, action)(job_id)
+    return batch.queue.list()
+
+
+@app.put("/api/batch/order")
+async def batch_order(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    order = body.get("order")
+    if not isinstance(order, list) or not all(isinstance(i, str) for i in order):
+        raise HTTPException(400, "Expected an order array of job ids")
+    batch.queue.reorder(order)
+    return batch.queue.list()
+
+
+@app.post("/api/batch/open")
+async def batch_open(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    opened = batch.queue.open(body.get("id", ""))
+    if opened is None:
+        raise HTTPException(404, "No finished output to open")
+    return opened
+
+
 @app.get("/api/models")
 def models():
     return catalog.inventory()
@@ -403,7 +446,11 @@ def infer_file(model, audio, language, timestamps):
 async def transcribe_stream(ws: WebSocket):
     if not same_origin(ws):
         return await ws.close()
-    await streaming.session(ws, infer, runtime.reserve)
+    batch.live.enter()
+    try:
+        await streaming.session(ws, infer, runtime.reserve)
+    finally:
+        batch.live.exit()
 
 
 @app.post(transcriptions.PATH)

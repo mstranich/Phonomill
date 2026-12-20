@@ -32,11 +32,18 @@ export interface SaveRequest {
   readonly mimeType: string;
 }
 
+export interface BatchAdded {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface PlatformAdapter {
   readonly target: PlatformTarget;
   openMedia(accept?: string): Promise<OpenedMedia | null>;
   getCaptureCapabilities(): Promise<CaptureCapabilities>;
   save(request: SaveRequest): Promise<boolean>;
+  addToBatch?(): Promise<BatchAdded[] | null>;
+  addFolderToBatch?(): Promise<BatchAdded[] | null>;
 }
 
 export const PLATFORM_ADAPTER = new InjectionToken<PlatformAdapter>('PLATFORM_ADAPTER');

@@ -1,6 +1,12 @@
 import { Injectable } from '@angular/core';
 import { BrowserPlatformAdapter } from './browser-platform.adapter';
-import { CaptureCapabilities, OpenedMedia, PlatformAdapter, SaveRequest } from './platform.tokens';
+import {
+  BatchAdded,
+  CaptureCapabilities,
+  OpenedMedia,
+  PlatformAdapter,
+  SaveRequest,
+} from './platform.tokens';
 
 interface MediaRef {
   readonly ref: string;
@@ -14,6 +20,8 @@ interface NativeBridge {
   open_media(): Promise<MediaRef | null>;
   save(filename: string, content: string): Promise<boolean>;
   release(ref: string): Promise<unknown>;
+  add_to_batch(): Promise<BatchAdded[] | null>;
+  add_folder_to_batch(): Promise<BatchAdded[] | null>;
 }
 
 type BridgeWindow = Window & { pywebview?: { api?: NativeBridge } };
@@ -64,6 +72,26 @@ export class DesktopPlatformAdapter implements PlatformAdapter {
       return await bridge.save(request.filename, request.content);
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : 'Could not save the file.');
+    }
+  }
+
+  async addToBatch(): Promise<BatchAdded[] | null> {
+    const bridge = await this.resolveBridge();
+    if (!bridge) return null;
+    try {
+      return await bridge.add_to_batch();
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : 'Could not add files to the batch.');
+    }
+  }
+
+  async addFolderToBatch(): Promise<BatchAdded[] | null> {
+    const bridge = await this.resolveBridge();
+    if (!bridge) return null;
+    try {
+      return await bridge.add_folder_to_batch();
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : 'Could not add a folder to the batch.');
     }
   }
 

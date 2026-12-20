@@ -9,6 +9,7 @@ Turn a local audio or video file into a transcript or a subtitle file. For a fir
 | Get plain transcript text from another application | [Use the Python SDK](#use-the-python-sdk) |
 | Connect an existing transcription client | [Configure a compatible client](#configure-a-compatible-client) |
 | Receive text while audio is playing | [Stream audio](#stream-audio) |
+| Process many files without watching each one | [Process a batch](#process-a-batch) |
 | Fix a failed request | [Troubleshooting](#troubleshooting) |
 
 ## Start Earforge on Windows
@@ -163,6 +164,12 @@ The example sends the bundled recording at playback speed. To use another file, 
 Read each **partial** as a replacement for the current turn. Keep only **final** lines for a transcript. The number after # identifies the turn. Times in parentheses show delay relative to the audio position.
 
 For integration, use the [Earforge WebSocket protocol](../../README.md#continuous-dictation). A client that only supports multipart HTTP can use file transcription.
+
+## Process a batch
+
+Open **Batch** in the side bar to queue files. **Add files** and **Add folder** pick from the desktop app; a browser shows one sentence that files are added from the desktop app. A progress bar shows the percentage done. **Pause** a job between chunks, **Resume** to continue and **Cancel** to drop it. Finished, failed and cancelled jobs collect in a **Finished** section with **Open in Editor**, **Retry**, **Replace** and **Remove**. Drag a row or focus it and press Alt+Up or Alt+Down to reorder waiting files; the running file stays first.
+
+The queue keeps its state in a local file, so an interrupted run resumes where it stopped without repeating words. Existing projects and subtitle files are kept; **Replace** is the explicit approval to overwrite output whatever its origin.
 
 ## Troubleshooting
 

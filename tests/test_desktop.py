@@ -4,6 +4,7 @@ import socket
 import threading
 import time
 import wave
+from pathlib import Path
 
 import httpx
 import pytest
@@ -54,7 +55,7 @@ def bridge_for(window):
 
 def test_public_attributes():
     public = {name for name in vars(desktop.Bridge) if not name.startswith("_")}
-    assert public == {"open_media", "save", "release"}
+    assert public == {"open_media", "save", "release", "add_to_batch", "add_folder_to_batch"}
 
 
 def test_open_media(clip):
@@ -66,6 +67,64 @@ def test_open_media(clip):
 
 def test_open_media_cancel():
     assert bridge_for(FakeWindow()).open_media() is None
+
+
+class RecordingQueue:
+    def __init__(self):
+        self.added = []
+        self.folders = []
+
+    def add(self, paths):
+        self.added.append(list(paths))
+        return [{"id": "j1", "name": Path(paths[-1]).name}]
+
+    def add_folder(self, folder):
+        self.folders.append(folder)
+        return [{"id": "j2", "name": Path(folder).name}]
+
+
+def bridge_for_queue(window, queue):
+    bridge = desktop.Bridge(SERVER, queue=queue)
+    bridge._window = window
+    return bridge
+
+
+def test_add_to_batch_lists_selected_files(tmp_path):
+    clip = tmp_path / "clip.wav"
+    with wave.open(str(clip), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(16000)
+        f.writeframes(b"\x01\x02" * 200)
+    queue = RecordingQueue()
+    window = FakeWindow(dialogs=[[str(clip)]])
+    result = bridge_for_queue(window, queue).add_to_batch()
+    assert result == [{"id": "j1", "name": "clip.wav"}]
+    assert queue.added == [[str(clip)]]
+
+
+def test_add_folder_to_batch_is_not_recursive(tmp_path):
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    queue = RecordingQueue()
+    window = FakeWindow(dialogs=[(str(folder),)])
+    result = bridge_for_queue(window, queue).add_folder_to_batch()
+    assert result == [{"id": "j2", "name": "folder"}]
+    assert queue.folders == [str(folder)]
+
+
+def test_add_folder_to_batch_cancel():
+    queue = RecordingQueue()
+    assert bridge_for_queue(FakeWindow(), queue).add_folder_to_batch() is None
+    assert queue.folders == []
+
+
+def test_add_to_batch_rejects_foreign_origin():
+    queue = RecordingQueue()
+    window = FakeWindow(url="http://localhost:9000/")
+    with pytest.raises(PermissionError):
+        bridge_for_queue(window, queue).add_to_batch()
+    assert queue.added == []
 
 
 def test_save_overwrite(tmp_path):

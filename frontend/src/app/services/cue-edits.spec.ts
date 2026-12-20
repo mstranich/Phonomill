@@ -144,12 +144,12 @@ describe('opening an unedited project writes nothing', () => {
     vi.restoreAllMocks();
   });
 
-  const stored = (cues: unknown[]): Record<string, unknown> => ({
+  const stored = (cues: unknown[], language = 'auto'): Record<string, unknown> => ({
     version: 1,
     media: { name: 'clip.wav' },
     duration: 2,
     model: 'q4',
-    language: 'auto',
+    language,
     words: [
       { text: 'Hello', start: 0, end: 1, speaker: 0 },
       { text: 'world', start: 1.1, end: 2, speaker: 0 },
@@ -162,14 +162,14 @@ describe('opening an unedited project writes nothing', () => {
     revision: 0,
   });
 
-  const openStored = async (cues: unknown[]): Promise<unknown[]> => {
+  const openStored = async (cues: unknown[], language = 'auto'): Promise<unknown[]> => {
     const puts: unknown[] = [];
     vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
       if (init?.method === 'PUT') {
         puts.push(init.body);
-        return { status: 200, ok: true, json: async () => stored(cues) } as Response;
+        return { status: 200, ok: true, json: async () => stored(cues, language) } as Response;
       }
-      return { status: 200, ok: true, json: async () => stored(cues) } as Response;
+      return { status: 200, ok: true, json: async () => stored(cues, language) } as Response;
     });
     TestBed.configureTestingModule({ providers: [provideHttpClient()] });
     const session = TestBed.inject(MediaSessionService);
@@ -204,5 +204,10 @@ describe('opening an unedited project writes nothing', () => {
     const cues = [{ id: 0, start: 0, end: 2, lines: ['Hello world'], from: 0, to: 1, speaker: 0 }];
     const puts = await openStored(cues);
     expect(puts).toHaveLength(0);
+  });
+
+  it('falls back to detection when the project has no language', async () => {
+    await openStored([], '');
+    expect(TestBed.inject(MediaSessionService).language()).toBe('auto');
   });
 });

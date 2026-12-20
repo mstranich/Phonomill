@@ -1,6 +1,6 @@
 # Earforge
 
-Earforge is a local speech transcription and video subtitling tool under development. A desktop window hosts the same app; planned features include batch processing.
+Earforge is a local speech transcription and video subtitling tool under development. A desktop window hosts the same app. The Batch area queues files and folders, transcribes them in order and recovers after a restart.
 
 [User guide](docs/user-guide/README.md) · [Visual design](docs/design/README.md) · [LeanSpec board](specs/README.md) · [Research](docs/research/README.md)
 
@@ -99,6 +99,7 @@ Read and send concurrently. Silence or a forced quiet cut commits a turn. The se
 - The WebUI uses the public WebSocket API for files, microphone and tab audio. The browser keeps capture, resampling, local playback, file scheduling, saved segments and rendering. It sends PCM without uploading a second copy of the video. The legacy `/api/speech` route remains available.
 - `earforge/streaming.py` handles live voice activity, turn boundaries, partial revisions and final timestamps. File HTTP and WebSocket requests share inference and the retry policy in `earforge/transcriptions.py`.
 - `earforge/runtime.py` owns the speech process. The WebUI reads `GET /api/engine` and sends `POST /api/load` (for example `{"model":"q4","gpu":false,"idleSeconds":600}`) or `POST /api/unload` with `X-Earforge: 1`. Status distinguishes the selected settings from the loaded worker and reports its PID, RSS and VRAM in bytes when available. A busy worker defers unloading until all reservations finish. Explicit Load returns 409 during active jobs.
+- `earforge/batch.py` owns the recoverable queue: ordered jobs, one worker, atomic state, checkpointed resume and per-job project and SRT output.
 - `earforge/engine.py` computes log-Mel features, runs ONNX inference and KV-cached decoding, checks repetitions, detects language, aligns words with ONNX and computes WeSpeaker embeddings. The server keeps one active recognition configuration and serializes inference to limit memory use. Alignment and WeSpeaker run on CPU. The browser groups and names speakers.
 - `earforge/alignment.py` aligns words directly on NumPy tensors. `earforge/bergamot.py` hosts the pinned Bergamot WebAssembly module in Wasmtime and uses the existing Mozilla translation packages. The UI requests translations over HTTP and preserves sentence order.
 - `earforge/catalog.py` manages installation and local inventory. Cohere catalogs pin model revisions. The translation registry, Recursive font and examples ship locally.

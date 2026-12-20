@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { BatchComponent } from './pages/batch.component';
 import { ComingSoonComponent } from './pages/coming-soon.component';
 import { EditorComponent } from './pages/editor.component';
 import { HomeComponent } from './pages/home.component';
@@ -12,7 +13,7 @@ export const routes: Routes = [
   { path: 'online', component: OnlineComponent },
   {
     path: 'batch',
-    component: ComingSoonComponent,
+    component: BatchComponent,
     data: {
       title: 'Batch',
       description: 'Recoverable transcription queue for files and folders.',

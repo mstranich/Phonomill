@@ -206,7 +206,8 @@ export class MediaSessionService {
     this.speakers.set(doc.speakers.length ? [...doc.speakers] : ['Speaker 1']);
     this.completedBlocks.set(doc.completed.map((b) => ({ ...b })));
     this.isPartial.set(!doc.complete);
-    this.language.set(doc.language);
+    // An empty language would be rejected by the next transcription.
+    this.language.set(doc.language || 'auto');
     if (doc.duration > this.duration()) this.duration.set(doc.duration);
     this.editedCues.set(validCueEdits(doc.cues, doc.words.length));
   }
