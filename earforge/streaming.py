@@ -10,6 +10,7 @@ import numpy as np
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketDisconnect
 
+from . import catalog
 from .transcriptions import LANGUAGES, MODELS, RATE, RequestError, recognize
 
 FRAME = 480
@@ -206,7 +207,13 @@ async def session(ws, infer, reserve):
     try:
         opts = options(await ws.receive_json())
         async with reserve(opts):
-            await ws.send_json({"type": "ready", "model": opts["model"]})
+            await ws.send_json(
+                {
+                    "type": "ready",
+                    "model": opts["model"],
+                    "identity": catalog.IDENTITY.get(opts["model"]),
+                }
+            )
             queue = asyncio.Queue(maxsize=32)
             reader = asyncio.create_task(receive(ws, queue, opts.get("input")))
             worker = asyncio.create_task(process(ws, queue, opts, infer))

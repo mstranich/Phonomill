@@ -56,6 +56,15 @@ def validate(body) -> dict:
     media = body.get("media")
     if not isinstance(media, dict) or not isinstance(media.get("name"), str) or not media["name"]:
         raise ProjectError("media.name must be a non-empty string")
+    models = body.get("models", [])
+    if not isinstance(models, list):
+        raise ProjectError("models must be a list when present")
+    for model in models:
+        if not isinstance(model, dict) or not all(
+            isinstance(model.get(key), str) and model.get(key)
+            for key in ("id", "key", "repo", "revision")
+        ):
+            raise ProjectError("Each model needs id, key, repo and revision strings")
     words = body.get("words")
     if not isinstance(words, list):
         raise ProjectError("words must be a list")
@@ -71,6 +80,7 @@ def validate(body) -> dict:
         speaker = word.get("speaker")
         if not isinstance(speaker, int) or isinstance(speaker, bool) or speaker < 0:
             raise ProjectError("Word speaker must be a non-negative integer")
+        _model_ref(word, models, "Word")
     speakers = body.get("speakers")
     if not isinstance(speakers, list) or not all(isinstance(s, str) for s in speakers):
         raise ProjectError("speakers must be a list of strings")
@@ -84,6 +94,7 @@ def validate(body) -> dict:
             value = block.get(key)
             if not isinstance(value, (int, float)) or isinstance(value, bool):
                 raise ProjectError(f"Completed block {key} must be a number")
+        _model_ref(block, models, "Completed block")
     if not isinstance(body.get("complete"), bool):
         raise ProjectError("complete must be a boolean")
     saved_at = body.get("savedAt")
@@ -192,6 +203,15 @@ def _fallback_path(media: Path, target: Path) -> Path:
     return candidate
 
 
+def _model_ref(item: dict, models: list, label: str):
+    """An optional index into the project's models list."""
+    if "model" not in item:
+        return
+    index = item["model"]
+    if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(models):
+        raise ProjectError(f"{label} model must index the models list")
+
+
 def build(doc: dict, media: Path, revision: int) -> dict:
     """Fill the server-owned fields of a validated project body."""
     return {
@@ -203,6 +223,7 @@ def build(doc: dict, media: Path, revision: int) -> dict:
         },
         "duration": doc["duration"],
         "model": doc["model"],
+        "models": doc.get("models") or [],
         "language": doc["language"],
         "words": doc["words"],
         "speakers": doc["speakers"],

@@ -17,6 +17,7 @@ import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
 import { LanguageClient } from '../services/language-client.service';
 import { CueHistoryService } from '../services/cue-history.service';
 import { EditorView, MediaSessionService, TranscriptTurn } from '../services/media-session.service';
+import { EngineClient } from '../services/engine-client.service';
 import { PackageClient } from '../services/package-client.service';
 import { ProjectSync } from '../services/project-sync.service';
 import { SessionStore } from '../services/session-store.service';
@@ -352,6 +353,26 @@ function validLimits(limits: CueLimits): boolean {
           <section class="card pad row alert" role="alert">
             <span class="err fill">{{ translator.error() }}</span>
             <button type="button" class="btn" (click)="translator.error.set(null)">Dismiss</button>
+          </section>
+        }
+
+        @if (modelChoice(); as choice) {
+          <section class="card pad row alert" role="alertdialog" aria-labelledby="model-choice">
+            <div class="fill">
+              <b id="model-choice">This file was started with {{ modelName(choice.started) }}</b>
+              <br />
+              <small>
+                {{ modelName(choice.selected) }} is selected now. Mixing models in one transcript
+                makes it uneven, so continue with the original model or start over.
+              </small>
+            </div>
+            <button type="button" class="btn primary" (click)="resumeWithStartedModel()">
+              Continue with {{ modelName(choice.started) }}
+            </button>
+            <button type="button" class="btn" (click)="retranscribeWithSelected()">
+              Retranscribe all with {{ modelName(choice.selected) }}
+            </button>
+            <button type="button" class="btn" (click)="modelChoice.set(null)">Cancel</button>
           </section>
         }
 
@@ -1452,6 +1473,9 @@ export class EditorComponent implements OnInit {
   protected readonly projects = inject(ProjectSync);
   protected readonly translator = inject(LanguageClient);
   protected readonly packages = inject(PackageClient);
+  private readonly engine = inject(EngineClient);
+  /** Set while asking how to resume a file started with another model. */
+  protected readonly modelChoice = signal<{ started: string; selected: string } | null>(null);
   protected readonly history = inject(CueHistoryService);
   private readonly platform = inject(PLATFORM_ADAPTER);
   private readonly router = inject(Router);
@@ -1799,18 +1823,7 @@ export class EditorComponent implements OnInit {
 
   protected async reloadProject(): Promise<void> {
     const doc = await this.projects.reload();
-    if (!doc) return;
-    this.session.words.set(
-      doc.words.map((w, i) => ({
-        id: i,
-        text: w.text,
-        start: w.start,
-        end: w.end,
-        speaker: w.speaker,
-      })),
-    );
-    this.session.speakers.set(doc.speakers.length ? [...doc.speakers] : ['Speaker 1']);
-    this.session.completedBlocks.set(doc.completed.map((b) => ({ start: b.start, end: b.end })));
+    if (doc) this.session.applyProject(doc);
   }
 
   protected async overwriteProject(): Promise<void> {
@@ -1979,8 +1992,44 @@ export class EditorComponent implements OnInit {
 
   protected resumeFile(): void {
     const file = this.session.file();
-    if (!file || !this.confirmRetranscribe()) return;
+    if (!file) return;
+    const selected = this.engine.activeSpeechOptions().model;
+    const started = this.session.transcribedWith().find((key) => key !== selected);
+    if (started) {
+      this.modelChoice.set({ started, selected });
+      return;
+    }
+    if (!this.confirmRetranscribe()) return;
     void this.speech.transcribeFile(file, true);
+  }
+
+  protected async resumeWithStartedModel(): Promise<void> {
+    const choice = this.modelChoice();
+    const file = this.session.file();
+    this.modelChoice.set(null);
+    if (!choice || !file) return;
+    const loaded = await this.engine.load({
+      ...this.engine.activeSpeechOptions(),
+      model: choice.started,
+      idleSeconds: this.engine.engine()?.idleSeconds ?? null,
+    });
+    if (!loaded) {
+      this.engine.openModelDialog();
+      return;
+    }
+    if (!this.confirmRetranscribe()) return;
+    void this.speech.transcribeFile(file, true);
+  }
+
+  protected retranscribeWithSelected(): void {
+    const file = this.session.file();
+    this.modelChoice.set(null);
+    if (!file || !this.confirmRetranscribe()) return;
+    void this.speech.transcribeFile(file, false);
+  }
+
+  protected modelName(key: string): string {
+    return key === 'large-q4' ? 'Cohere Transcribe 2B' : key === 'q4' ? 'Nano' : key;
   }
 
   protected cancelAndReset(): void {

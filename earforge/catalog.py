@@ -13,10 +13,19 @@ ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "models"
 REGISTRY = json.loads((ROOT / "assets/translations.json").read_text())
 FILES = {}
+IDENTITY = {}
 LOCK = threading.Lock()
 SPEECH = ("q4", "large-q4")
 for key in SPEECH:
     spec = json.loads(Path(__file__).with_name(key + ".json").read_text())
+    repo, revision = spec["url"].split("huggingface.co/", 1)[1].split("/resolve/")
+    hashes = "".join(f"{name}:{info['sha256']}\n" for name, info in sorted(spec["files"].items()))
+    IDENTITY[key] = {
+        "id": hashlib.sha256(f"{repo}@{revision.strip('/')}\n{hashes}".encode()).hexdigest()[:16],
+        "key": key,
+        "repo": repo,
+        "revision": revision.strip("/"),
+    }
     FILES[key] = {
         name: dict(info, url=spec["url"] + name)
         for name, info in spec["files"].items()
@@ -57,6 +66,7 @@ def inventory():
             "size": sum(sizes.values()),
             "have": have,
             "files": {n: {"size": s} for n, s in sizes.items()},
+            **({"identity": IDENTITY[key]} if key in IDENTITY else {}),
         }
     return out
 

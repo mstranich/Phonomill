@@ -141,3 +141,33 @@ def test_routes(clip, tmp_path):
     assert again.status_code == 403
     big = client.put(url, content=b"x" * (projects.MAX_BYTES + 1), headers=headers)
     assert big.status_code == 413
+
+
+def test_models_are_validated_and_kept(clip):
+    good = body()
+    good["models"] = [{"id": "abc", "key": "q4", "repo": "org/model", "revision": "rev"}]
+    good["words"][0]["model"] = 0
+    good["completed"][0]["model"] = 0
+    projects.validate(good)
+    assert projects.build(good, clip, 1)["models"] == good["models"]
+    projects.validate(body())  # older projects carry no model data
+    for broken in ({"model": 1}, {"model": True}, {"model": "q4"}):
+        bad = body()
+        bad["models"] = good["models"]
+        bad["words"][0].update(broken)
+        with pytest.raises(projects.ProjectError):
+            projects.validate(bad)
+    bad = body()
+    bad["models"] = [{"id": "abc", "key": "q4"}]
+    with pytest.raises(projects.ProjectError):
+        projects.validate(bad)
+
+
+def test_catalog_identity_is_stable():
+    from earforge import catalog
+
+    small, large = catalog.IDENTITY["q4"], catalog.IDENTITY["large-q4"]
+    assert small["repo"] == "rjwittams/cohere-transcribe-2-nano-onnx-q4"
+    assert len(small["revision"]) == 40 and len(small["id"]) == 16
+    assert small["id"] != large["id"]
+    assert catalog.inventory()["q4"]["identity"] == small

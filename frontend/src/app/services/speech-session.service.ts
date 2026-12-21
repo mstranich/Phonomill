@@ -6,6 +6,7 @@ import { EngineClient } from './engine-client.service';
 import { Diarizer, LanguageClient } from './language-client.service';
 import { MediaSessionService } from './media-session.service';
 import { PackageClient } from './package-client.service';
+import { ProjectModel } from './project-sync.service';
 import { SessionStore } from './session-store.service';
 
 export type SpeechState = 'idle' | 'connecting' | 'transcribing' | 'recording' | 'finalizing';
@@ -27,6 +28,7 @@ interface ServerEvent {
   };
   latencyMs?: number;
   message?: string;
+  identity?: ProjectModel | null;
 }
 
 const TARGET_RATE = 16000;
@@ -82,6 +84,8 @@ export class SpeechSessionService {
   private livePcmChunks: Float32Array[] = [];
   private activeSaveKey: string | null = null;
   private activeModel = 'q4';
+  /** Identity reported by the server for the running file transcription. */
+  private runModel: ProjectModel | undefined;
   private activeDocId = 0;
   private finalizePromise: Promise<void> | null = null;
   private resolveFinalize: (() => void) | null = null;
@@ -135,10 +139,10 @@ export class SpeechSessionService {
     this.completedSeconds.set(0);
     this.totalSeconds.set(0);
     this.cancelled = false;
-    if (!resume) {
-      this.session.clearWords();
-      this.session.isPartial.set(false);
-    }
+    if (!resume) this.session.clearWords();
+    // Unfinished until every chunk is in; autosave must not record a running job as complete.
+    this.session.isPartial.set(true);
+    this.runModel = undefined;
     this.state.set('connecting');
 
     let pcm: Float32Array;
@@ -195,6 +199,7 @@ export class SpeechSessionService {
         }),
       );
       const ready = await waitReady;
+      this.runModel = ready.identity ?? undefined;
       if (seq !== this.jobSeq || this.cancelled) return;
       if (ready.type === 'error') {
         throw new Error(ready.message || 'Server rejected transcription request');
@@ -709,7 +714,7 @@ export class SpeechSessionService {
             if (diarizer) {
               this.session.ensureSpeakerCount(diarizer.speakerCount());
             }
-            this.session.insertBlockWords(docId, offsetSec, endSec, words);
+            this.session.insertBlockWords(docId, offsetSec, endSec, words, this.runModel);
             resolve(msg);
           };
           if (diarizer && words.length > 0) {

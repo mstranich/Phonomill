@@ -457,6 +457,7 @@ class Queue:
             "mtime_ns": stat[1],
             "fingerprint": fingerprint,
             "model": opts["model"],
+            "identity": catalog.IDENTITY.get(opts["model"], {}).get("id"),
             "language": "auto",
         }
         if not job.get("force") and self._outputs_present(media):
@@ -492,9 +493,12 @@ class Queue:
                                 "start": word["start"] + offset / RATE,
                                 "end": word["end"] + offset / RATE,
                                 "speaker": word.get("speaker", 0),
+                                "model": 0,
                             }
                         )
-                    blocks.append({"start": offset / RATE, "end": (offset + len(audio)) / RATE})
+                    blocks.append(
+                        {"start": offset / RATE, "end": (offset + len(audio)) / RATE, "model": 0}
+                    )
                     done = offset + len(audio)
                     self._progress(job, len(blocks), blocks[-1]["end"])
                     self._save_checkpoint(job, words, blocks, meta)
@@ -527,6 +531,9 @@ class Queue:
                         "media": {"name": media.name},
                         "duration": blocks[-1]["end"] if blocks else 0,
                         "model": meta["model"],
+                        "models": [catalog.IDENTITY[meta["model"]]]
+                        if meta["model"] in catalog.IDENTITY
+                        else [],
                         "language": meta["language"],
                         "words": words,
                         "speakers": ["Speaker 1"],

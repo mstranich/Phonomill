@@ -7,11 +7,22 @@ export interface ProjectWord {
   start: number;
   end: number;
   speaker: number;
+  /** Index into ProjectDoc.models. */
+  model?: number;
 }
 
 export interface ProjectBlock {
   start: number;
   end: number;
+  model?: number;
+}
+
+/** A speech model release, identified by its repository, revision and file hashes. */
+export interface ProjectModel {
+  id: string;
+  key: string;
+  repo: string;
+  revision: string;
 }
 
 export interface ProjectCue {
@@ -29,6 +40,7 @@ export interface ProjectDoc {
   media: { name: string; fingerprint?: string; size?: number };
   duration: number;
   model: string;
+  models?: ProjectModel[];
   language: string;
   words: ProjectWord[];
   speakers: string[];
@@ -47,6 +59,7 @@ function contentKey(doc: ProjectDoc): string {
     doc.media.name,
     doc.duration,
     doc.model,
+    doc.models ?? [],
     doc.language,
     doc.words,
     doc.speakers,

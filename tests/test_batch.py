@@ -279,7 +279,11 @@ def test_model_comes_from_selected(env):
     job_id = queue.add([env / "clip.wav"])[0]["id"]
     start(queue)
     wait_status(queue, job_id, "done")
-    assert project(env)["model"] == "large-q4"
+    doc = project(env)
+    assert doc["model"] == "large-q4"
+    assert [m["key"] for m in doc["models"]] == ["large-q4"]
+    assert {w["model"] for w in doc["words"]} == {0}
+    assert {b["model"] for b in doc["completed"]} == {0}
 
 
 # --- defect 9: wrapping and grouping match derivedCues ----------------------

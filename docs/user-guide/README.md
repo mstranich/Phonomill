@@ -68,6 +68,8 @@ The desktop window (the default launcher) and the browser show the same WebUI.
 5. Use **Play** to listen and **Timeline** to inspect timing. In **Script**, click a speaker label to name it. To reassign words, drag across them or click the first word and Shift-click the last. Choose a speaker or **Someone new**.
 6. Select **Subtitles (SRT)**, **JSON** or **Copy text**. Find downloads in the location selected by your browser.
 
+If a file stops before **Done**, open it again and select **Resume** to transcribe only the missing parts. Resume continues with the model that started the file. When another model is selected, Earforge asks whether to continue with the original model or retranscribe the whole file with the selected one, so a transcript never mixes models by accident.
+
 **Keep the WebUI JSON if speaker labels matter.** It includes segments, timed words and the speaker map when enabled. The current SRT export contains timed text only. Check short replies and similar voices manually before relying on assignments.
 
 ### Edit subtitles in the Timeline

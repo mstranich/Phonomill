@@ -42,6 +42,11 @@ def test_mapping(model, key):
         assert begin(ws, model=model) == key
         ws.send_json({"type": "cancel"})
         assert ws.receive_json() == {"type": "cancelled"}
+    with client.websocket_connect(PATH) as ws:
+        ws.send_json({"type": "start", "model": model})
+        assert ws.receive_json()["identity"]["key"] == key
+        ws.send_json({"type": "cancel"})
+        assert ws.receive_json() == {"type": "cancelled"}
 
 
 def test_bad_model_and_origin():

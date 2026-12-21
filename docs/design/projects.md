@@ -16,14 +16,26 @@ per-user data directory when the media folder is unknown or read-only.
 | media.fingerprint | string | content fingerprint, see below |
 | media.size | int | bytes |
 | duration | number | seconds |
-| model, language | string | transcription choices |
-| words | list | `text`, `start`, `end`, `speaker` (non-negative int) |
+| model | string | catalog key of the model that started the file |
+| models | list, optional | speech model releases used: `id`, `key`, `repo`, `revision` ([card 020](../../specs/020-model-provenance/README.md)) |
+| language | string | transcription choice |
+| words | list | `text`, `start`, `end`, `speaker` (non-negative int), optional `model` index into `models` |
 | speakers | list of string | ordered names |
-| completed | list | `{start, end}` finished transcription blocks |
+| completed | list | `{start, end}` finished transcription blocks, optional `model` index into `models` |
 | complete | bool | whole-document flag |
 | cues | list, optional | edited subtitle cues: `id`, `start`, `end`, `lines`, `from`, `to`, `speaker`; `from`/`to` index `words`, absent when only derived cues are used |
 | savedAt | int | epoch ms of the last edit |
 | revision | int | optimistic concurrency counter |
+
+## Model identity
+
+A model `id` is the first 16 hex digits of the SHA-256 of `repo@revision`, a newline,
+then `name:sha256` for each file of the release, sorted by name. The catalog pins
+repository, revision and hashes, so the same release always yields the same id
+and a new release a different one. `GET /api/models` and the `ready` event of the
+transcription WebSocket report it. Projects saved before this field have no
+`models`; their `model` key stands for every block. A running transcription is
+saved with `complete: false` until its last block arrives.
 
 ## Fingerprint
 

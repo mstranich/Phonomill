@@ -1,11 +1,12 @@
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Subject } from 'rxjs';
 import { ReferenceMedia } from '../platform/platform.tokens';
 import { ByteSource, HttpMediaSource, MediaSource } from '../utils/byte-source';
 import { formatSrt } from '../utils/cues';
 import { EditableCue, cueText, derivedCues, validCueEdits } from '../utils/subtitles';
 import { EngineClient } from './engine-client.service';
-import { ProjectCue, ProjectDoc, ProjectSync } from './project-sync.service';
+import { ProjectCue, ProjectDoc, ProjectModel, ProjectSync } from './project-sync.service';
+import { blockModelKeys, packModels, unpackModel } from '../utils/provenance';
 import { SessionStore } from './session-store.service';
 
 export type VideoMode = 'inline' | 'pip' | 'hidden';
@@ -18,11 +19,14 @@ export interface TranscriptWord {
   start: number;
   end: number;
   speaker: number;
+  /** Identity id of the speech model that produced the word. */
+  model?: string;
 }
 
 export interface CompletedBlock {
   start: number;
   end: number;
+  model?: string;
 }
 
 export interface TranscriptTurn {
@@ -64,15 +68,27 @@ export class MediaSessionService {
       if (!ref) return;
       const words = this.words();
       const blocks = this.completedBlocks();
+      const known = this.knownModels();
+      const packed = packModels(words, blocks, known);
       this.projects.schedule({
         version: 1,
         media: { name: this.mediaName() ?? '' },
         duration: this.duration(),
-        model: this.engine.activeSpeechOptions().model,
+        // The model that started the file, not whichever one is selected now.
+        model:
+          blockModelKeys(blocks, known)[0] ??
+          untracked(() => this.projectModel() ?? this.engine.activeSpeechOptions().model),
+        models: packed.models,
         language: this.language(),
-        words: words.map((w) => ({ text: w.text, start: w.start, end: w.end, speaker: w.speaker })),
+        words: words.map((w) => ({
+          text: w.text,
+          start: w.start,
+          end: w.end,
+          speaker: w.speaker,
+          ...packed.word(w),
+        })),
         speakers: [...this.speakers()],
-        completed: blocks.map((b) => ({ start: b.start, end: b.end })),
+        completed: blocks.map((b) => ({ start: b.start, end: b.end, ...packed.block(b) })),
         complete: !this.isPartial(),
         cues: (this.editedCues() ?? []).map(toProjectCue),
         savedAt: Date.now(),
@@ -104,6 +120,16 @@ export class MediaSessionService {
 
   readonly words = signal<TranscriptWord[]>([]);
   readonly completedBlocks = signal<CompletedBlock[]>([]);
+  /** Speech models seen in this document, by identity id. */
+  readonly knownModels = signal<Record<string, ProjectModel>>({});
+  /** Catalog key stored in an opened project that has no per-block model data. */
+  readonly projectModel = signal<string | null>(null);
+  /** Catalog keys of the models behind the completed blocks. */
+  readonly transcribedWith = computed(() => {
+    const keys = blockModelKeys(this.completedBlocks(), this.knownModels());
+    const legacy = this.projectModel();
+    return keys.length || !legacy || !this.completedBlocks().length ? keys : [legacy];
+  });
   readonly speakers = signal<string[]>(['Speaker 1', 'Speaker 2']);
   readonly editedCues = signal<EditableCue[] | null>(null);
 
@@ -201,10 +227,28 @@ export class MediaSessionService {
     });
   }
 
-  private applyProject(doc: ProjectDoc): void {
-    this.words.set(doc.words.map((w, i) => ({ ...w, id: i })));
+  applyProject(doc: ProjectDoc): void {
+    const models = doc.models ?? [];
+    this.knownModels.set(Object.fromEntries(models.map((m) => [m.id, m])));
+    this.projectModel.set(doc.model || null);
+    this.words.set(
+      doc.words.map((w, i) => ({
+        id: i,
+        text: w.text,
+        start: w.start,
+        end: w.end,
+        speaker: w.speaker,
+        model: unpackModel(models, w.model),
+      })),
+    );
     this.speakers.set(doc.speakers.length ? [...doc.speakers] : ['Speaker 1']);
-    this.completedBlocks.set(doc.completed.map((b) => ({ ...b })));
+    this.completedBlocks.set(
+      doc.completed.map((b) => ({
+        start: b.start,
+        end: b.end,
+        model: unpackModel(models, b.model),
+      })),
+    );
     this.isPartial.set(!doc.complete);
     // An empty language would be rejected by the next transcription.
     this.language.set(doc.language || 'auto');
@@ -239,6 +283,8 @@ export class MediaSessionService {
     this.duration.set(0);
     this.words.set([]);
     this.completedBlocks.set([]);
+    this.knownModels.set({});
+    this.projectModel.set(null);
     this.speakers.set(['Speaker 1']);
     this.editedCues.set(null);
     if (!video) {
@@ -333,6 +379,8 @@ export class MediaSessionService {
     this.duration.set(0);
     this.words.set([]);
     this.completedBlocks.set([]);
+    this.knownModels.set({});
+    this.projectModel.set(null);
     this.speakers.set(['Speaker 1']);
     this.editedCues.set(null);
   }
@@ -389,6 +437,8 @@ export class MediaSessionService {
   clearWords(): void {
     this.words.set([]);
     this.completedBlocks.set([]);
+    this.knownModels.set({});
+    this.projectModel.set(null);
   }
 
   insertBlockWords(
@@ -396,8 +446,12 @@ export class MediaSessionService {
     blockStart: number,
     blockEnd: number,
     newWords: Array<{ text: string; start: number; end: number; speaker?: number }>,
+    model?: ProjectModel,
   ): void {
     if (docId !== this.documentId()) return;
+    if (model && !this.knownModels()[model.id]) {
+      this.knownModels.update((known) => ({ ...known, [model.id]: model }));
+    }
     let maxEnd = Math.max(this.duration(), blockEnd);
     this.words.update((existing) => {
       const kept = existing.filter((w) => w.end <= blockStart + 1e-3 || w.start >= blockEnd - 1e-3);
@@ -411,17 +465,19 @@ export class MediaSessionService {
             start: w.start,
             end: w.end,
             speaker: w.speaker ?? 0,
+            model: model?.id,
           };
         });
       const merged = [...kept, ...added].sort((a, b) => a.start - b.start);
       return merged.map((w, idx) => ({ ...w, id: idx }));
     });
     this.completedBlocks.update((blocks) => {
-      const exists = blocks.some(
-        (b) => Math.abs(b.start - blockStart) < 1e-3 && Math.abs(b.end - blockEnd) < 1e-3,
+      const others = blocks.filter(
+        (b) => !(Math.abs(b.start - blockStart) < 1e-3 && Math.abs(b.end - blockEnd) < 1e-3),
       );
-      if (exists) return blocks;
-      return [...blocks, { start: blockStart, end: blockEnd }].sort((a, b) => a.start - b.start);
+      return [...others, { start: blockStart, end: blockEnd, model: model?.id }].sort(
+        (a, b) => a.start - b.start,
+      );
     });
     if (maxEnd > this.duration()) {
       this.duration.set(maxEnd);
@@ -508,6 +564,8 @@ export class MediaSessionService {
     this.duration.set(0);
     this.words.set([]);
     this.completedBlocks.set([]);
+    this.knownModels.set({});
+    this.projectModel.set(null);
     this.speakers.set(['Speaker 1', 'Speaker 2']);
     this.attachAudioElement(url);
   }
