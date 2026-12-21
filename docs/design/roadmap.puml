@@ -29,6 +29,8 @@ rectangle "**016**   System tray\nStatus and controls" as K
 rectangle "**017**   Online sources\nPodcasts · YouTube · Spotify links" as O
 rectangle "**018**   Subtitle editing\nTiming · split and merge" as T
 rectangle "**019**   Recent storage\nDisk index · draft" as RS #F4F6FA
+rectangle "**020**   Model provenance\nModel per word · safe resume" as MP
+rectangle "**021**   Range retranscription\nSelected range · other model" as RR
 A -right-> B
 B -right-> C
 C --> M
@@ -52,4 +54,7 @@ G --> K
 J --> K
 G --> RS
 P --> RS
+P --> MP
+MP --> RR
+T --> RR
 @enduml
