@@ -349,6 +349,25 @@ def remove(key: str):
     return True
 
 
+@app.get("/api/settings")
+def get_settings():
+    return runtime.get_settings()
+
+
+@app.put("/api/settings")
+async def put_settings(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    try:
+        return runtime.update_settings(body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(503, f"Could not write settings: {exc}") from exc
+
+
 @app.get("/api/engine")
 def status():
     return runtime.status()

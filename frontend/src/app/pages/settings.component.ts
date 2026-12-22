@@ -153,10 +153,26 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
         <div class="field">
           <div>
             <b>Threads</b>
-            <small>Fixed at 4 for now.</small>
+            <small>Applied to ONNX Runtime inference (1–64). Requires reloading the worker.</small>
           </div>
-          <input type="number" aria-label="Threads" value="4" min="1" disabled />
+          <input
+            type="number"
+            aria-label="Threads"
+            [(ngModel)]="draftThreads"
+            (ngModelChange)="onSettingChange()"
+            name="threads"
+            min="1"
+            max="64"
+          />
         </div>
+        @if (requiresReload()) {
+          <div class="field">
+            <div>
+              <small>Changes take effect after reloading the running worker.</small>
+            </div>
+            <button type="button" class="btn" (click)="load()">Reload now</button>
+          </div>
+        }
         <div class="field">
           <div>
             <b>Unload when idle</b>
@@ -274,7 +290,9 @@ export class SettingsComponent implements OnInit {
   protected draftDevice = 'cpu';
   protected draftHalf = true;
   protected draftDecoderGpu = true;
+  protected draftThreads = 4;
   protected draftIdle = 600;
+  protected readonly requiresReload = signal(false);
 
   protected readonly askDownload = signal(this.readAskDownload());
   protected readonly benchRunning = signal(false);
@@ -323,18 +341,29 @@ export class SettingsComponent implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
-    await Promise.all([this.engine.refresh(), this.packages.refresh(), this.store.refresh()]);
+    const [, , , saved] = await Promise.all([
+      this.engine.refresh(),
+      this.packages.refresh(),
+      this.store.refresh(),
+      this.engine.getSettings(),
+    ]);
     const st = this.engine.engine();
-    const src = st?.loaded ?? st?.selected;
+    const src = saved?.settings ?? st?.loaded ?? st?.selected;
     if (src?.model) this.draftModel = src.model;
     if (src?.gpu != null) {
       this.draftDevice = src.gpu ? 'cuda' : 'cpu';
-    } else if (src?.device) {
-      this.draftDevice = src.device;
+    } else if ((src as { device?: string } | null)?.device) {
+      this.draftDevice = (src as { device?: string }).device!;
     }
     if (src?.half != null) this.draftHalf = Boolean(src.half);
     if (src?.decoderGpu != null) this.draftDecoderGpu = Boolean(src.decoderGpu);
-    if (st?.idleSeconds != null) this.draftIdle = st.idleSeconds;
+    if (src?.threads != null) this.draftThreads = Number(src.threads) || 4;
+    if (saved?.settings?.idleSeconds != null) {
+      this.draftIdle = saved.settings.idleSeconds;
+    } else if (st?.idleSeconds != null) {
+      this.draftIdle = st.idleSeconds;
+    }
+    this.requiresReload.set(Boolean(saved?.requiresReload));
   }
 
   protected async loadSpecificModel(key: string): Promise<void> {
@@ -342,7 +371,24 @@ export class SettingsComponent implements OnInit {
     await this.load();
   }
 
+  protected onSettingChange(): void {
+    const useGpu = this.draftDevice === 'cuda';
+    void this.engine
+      .saveSettings({
+        model: this.draftModel,
+        gpu: useGpu,
+        half: useGpu ? this.draftHalf : false,
+        decoderGpu: useGpu ? this.draftDecoderGpu : false,
+        threads: Math.max(1, Math.min(64, Number(this.draftThreads) || 4)),
+        idleSeconds: Math.max(0, Number(this.draftIdle) || 0),
+      })
+      .then((res) => {
+        if (res) this.requiresReload.set(res.requiresReload);
+      });
+  }
+
   protected onDeviceOrIdleChange(): void {
+    this.onSettingChange();
     if (this.engine.engine()?.loaded || this.engine.engine()?.selected) {
       void this.load();
     }
@@ -350,13 +396,15 @@ export class SettingsComponent implements OnInit {
 
   protected async load(): Promise<void> {
     const useGpu = this.draftDevice === 'cuda';
-    await this.engine.load({
+    const ok = await this.engine.load({
       model: this.draftModel,
       gpu: useGpu,
       half: useGpu ? this.draftHalf : false,
       decoderGpu: useGpu ? this.draftDecoderGpu : false,
+      threads: Math.max(1, Math.min(64, Number(this.draftThreads) || 4)),
       idleSeconds: Math.max(0, Number(this.draftIdle) || 0),
     });
+    if (ok) this.requiresReload.set(false);
   }
 
   protected async unload(): Promise<void> {

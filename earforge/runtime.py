@@ -10,6 +10,7 @@ import psutil
 import pynvml as nv
 
 from . import catalog
+from .settings import SettingsStore
 
 
 def worker(pipe, profile):
@@ -38,7 +39,7 @@ def worker(pipe, profile):
                 pipe.send(("result", result))
             except Exception as exc:  # noqa: BLE001 - relay provider errors across the pipe
                 pipe.send(("error", str(exc)))
-    except (EOFError, BrokenPipeError):
+    except (EOFError, BrokenPipeError, KeyboardInterrupt):
         pass
     except Exception as exc:  # noqa: BLE001 - relay provider errors across the pipe
         pipe.send(("error", str(exc)))
@@ -68,8 +69,10 @@ class Busy(Exception):
 
 
 class Runtime:
-    def __init__(self, gpu=None):
+    def __init__(self, gpu=None, settings_store: SettingsStore | None = None):
         self.gpu = gpu
+        self.settings = settings_store or SettingsStore()
+        saved = self.settings.get()
         self.state = threading.RLock()
         self.execution = threading.Lock()
         self.admission = asyncio.Lock()
@@ -80,8 +83,8 @@ class Runtime:
         self.pending = False
         self.process = self.pipe = self.profile = self.encoder = None
         self.timer = None
-        self.timeout = 600
-        self.selected = None
+        self.timeout = saved["idleSeconds"]
+        self.selected = {k: saved[k] for k in ("model", "gpu", "half", "decoderGpu", "threads")}
 
     def _stop(self):
         # Caller holds state. No inference may be using the pipe here.
@@ -163,6 +166,10 @@ class Runtime:
             raise ValueError("Unknown speech model")
         if any(type(opts.get(k, False)) is not bool for k in ("gpu", "half", "decoderGpu")):
             raise ValueError("Expected boolean engine options")
+        default_threads = self.selected.get("threads", 4) if self.selected else 4
+        threads = opts.get("threads", default_threads)
+        if type(threads) is not int or not 1 <= threads <= 64:
+            raise ValueError("threads must be an integer from 1 to 64")
         cuda = opts.get("gpu", False)
         if cuda and self.gpu is None:
             raise ValueError("CUDA unavailable. Choose CPU.")
@@ -171,6 +178,7 @@ class Runtime:
             cuda,
             cuda and opts.get("half", True),
             cuda and opts.get("decoderGpu", False),
+            threads,
         )
 
     @asynccontextmanager
@@ -226,8 +234,48 @@ class Runtime:
             self._ensure(opts)
             with self.state:
                 self.timeout = timeout
-                self.selected = {k: opts[k] for k in ("model", "gpu", "half", "decoderGpu") if k in opts}
+                self.selected = {
+                    k: opts[k] for k in ("model", "gpu", "half", "decoderGpu", "threads") if k in opts
+                }
+                if "threads" not in self.selected:
+                    self.selected["threads"] = self.profile[4]
+                self.settings.save({**self.selected, "idleSeconds": timeout})
                 return self._info()
+
+    def _requires_reload(self, saved):
+        if self.profile is None:
+            return False
+        cuda = saved["gpu"]
+        target = (
+            saved["model"],
+            cuda,
+            cuda and saved["half"],
+            cuda and saved["decoderGpu"],
+            saved["threads"],
+        )
+        return self.profile != target
+
+    def get_settings(self):
+        with self.state:
+            saved = self.settings.get()
+            return {
+                "settings": saved,
+                "path": str(self.settings.path),
+                "requiresReload": self._requires_reload(saved),
+                "error": self.settings.last_error,
+            }
+
+    def update_settings(self, patch):
+        with self.state:
+            saved = self.settings.save(patch)
+            self.timeout = saved["idleSeconds"]
+            self.selected = {k: saved[k] for k in ("model", "gpu", "half", "decoderGpu", "threads")}
+            return {
+                "settings": saved,
+                "path": str(self.settings.path),
+                "requiresReload": self._requires_reload(saved),
+                "error": self.settings.last_error,
+            }
 
     def run(self, opts, audio, emit=None):
         with self.job(), self.execution:
@@ -243,11 +291,12 @@ class Runtime:
             return self._receive(emit)
 
     def _info(self):
-        key, cuda, _half, decoder = self.profile
+        key, cuda, _half, decoder, threads = self.profile
         return {
             "model": key,
             "device": "cuda" if cuda else "cpu",
             "decoderDevice": "CUDA" if decoder else "CPU",
+            "threads": threads,
             "encoderFile": self.encoder,
             "persisted": True,
             "source": "from local disk",

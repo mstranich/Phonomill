@@ -24,9 +24,9 @@ TOK = json.loads((ROOT / "assets/tokenizer.json").read_text(encoding="utf8"))
 SPECIAL = set(TOK["special"])
 
 
-def session(path, gpu):
+def session(path, gpu, threads=4):
     opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 4
+    opts.intra_op_num_threads = threads
     opts.log_severity_level = 3
     opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
     provider = "CUDAExecutionProvider" if gpu else "CPUExecutionProvider"
@@ -62,14 +62,14 @@ def trim(out, capped=False):
 
 
 class Speech:
-    def __init__(self, model, gpu, half, decoder_gpu):
+    def __init__(self, model, gpu, half, decoder_gpu, threads=4):
         if model not in SPEECH:
             raise ValueError("Unknown speech model")
         root = MODELS / model
         self.encoder_file = "encoder-fp16.onnx" if gpu and half else "encoder.onnx"
-        self.encoder = session(root / self.encoder_file, gpu)
-        self.decoder = session(root / "decoder.onnx", gpu and decoder_gpu)
-        self.align = session(root / "align.onnx", False)
+        self.encoder = session(root / self.encoder_file, gpu, threads)
+        self.decoder = session(root / "decoder.onnx", gpu and decoder_gpu, threads)
+        self.align = session(root / "align.onnx", False, threads)
         self.cache = [x for x in self.decoder.get_inputs() if x.name.startswith("past_")]
         self.fused = any(x.name == "past_k_0" for x in self.cache)
         self.names = [x.name for x in self.decoder.get_outputs()]

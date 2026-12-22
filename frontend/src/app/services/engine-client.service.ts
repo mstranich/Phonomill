@@ -9,6 +9,7 @@ export interface LoadedModelInfo {
   gpu?: boolean;
   half?: boolean;
   decoderGpu?: boolean;
+  threads?: number;
   [key: string]: unknown;
 }
 
@@ -19,6 +20,7 @@ export interface EngineStatus {
     gpu?: boolean;
     half?: boolean;
     decoderGpu?: boolean;
+    threads?: number;
     [key: string]: unknown;
   } | null;
   idleSeconds?: number | null;
@@ -36,6 +38,23 @@ export interface SpeechStartOptions {
   gpu: boolean;
   half: boolean;
   decoderGpu: boolean;
+  threads?: number;
+}
+
+export interface EngineSettings {
+  model: string;
+  gpu: boolean;
+  half: boolean;
+  decoderGpu: boolean;
+  threads: number;
+  idleSeconds: number;
+}
+
+export interface SettingsResponse {
+  settings: EngineSettings;
+  path: string;
+  requiresReload: boolean;
+  error: string | null;
 }
 
 export interface UsageStatus {
@@ -136,6 +155,7 @@ export class EngineClient {
     gpu: boolean;
     half?: boolean;
     decoderGpu?: boolean;
+    threads?: number;
     idleSeconds: number | null;
   }): Promise<boolean> {
     this.busy.set(true);
@@ -168,6 +188,28 @@ export class EngineClient {
       return false;
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  async getSettings(): Promise<SettingsResponse | null> {
+    try {
+      return await firstValueFrom(
+        this.http.get<SettingsResponse>('/api/settings').pipe(catchError(() => of(null))),
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  async saveSettings(patch: Partial<EngineSettings>): Promise<SettingsResponse | null> {
+    this.error.set(null);
+    try {
+      return await firstValueFrom(
+        this.http.put<SettingsResponse>('/api/settings', patch, { headers: this.headers }),
+      );
+    } catch (err) {
+      this.error.set(this.formatError(err));
+      return null;
     }
   }
 

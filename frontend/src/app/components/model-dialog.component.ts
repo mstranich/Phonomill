@@ -175,6 +175,7 @@ export class ModelDialogComponent {
   protected draftDevice = 'cpu';
   protected draftHalf = true;
   protected draftDecoderGpu = true;
+  protected draftThreads = 4;
   protected draftIdle = 600;
   private triggerEl: HTMLElement | null = null;
 
@@ -247,6 +248,7 @@ export class ModelDialogComponent {
     this.draftDevice = isGpu && this.hasGpu() ? 'cuda' : 'cpu';
     this.draftHalf = src?.half != null ? Boolean(src.half) : true;
     this.draftDecoderGpu = src?.decoderGpu != null ? Boolean(src.decoderGpu) : true;
+    this.draftThreads = Number(src?.threads ?? 4) || 4;
     this.draftIdle = st?.idleSeconds ?? 600;
   }
 
@@ -274,6 +276,7 @@ export class ModelDialogComponent {
       gpu: useGpu,
       half: useGpu ? this.draftHalf : false,
       decoderGpu: useGpu ? this.draftDecoderGpu : false,
+      threads: Math.max(1, Math.min(64, Number(this.draftThreads) || 4)),
       idleSeconds: Math.max(0, Number(this.draftIdle) || 0),
     });
     if (ok) {
