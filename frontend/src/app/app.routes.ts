@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { ApiComponent } from './pages/api.component';
 import { BatchComponent } from './pages/batch.component';
 import { ComingSoonComponent } from './pages/coming-soon.component';
 import { EditorComponent } from './pages/editor.component';
@@ -27,14 +28,7 @@ export const routes: Routes = [
       description: 'Automatic rules per folder feeding the Batch queue.',
     },
   },
-  {
-    path: 'api',
-    component: ComingSoonComponent,
-    data: {
-      title: 'API',
-      description: 'Whisper-compatible external API access, port and startup settings.',
-    },
-  },
+  { path: 'api', component: ApiComponent },
   { path: 'settings', component: SettingsComponent },
   { path: '**', redirectTo: 'home' },
 ];

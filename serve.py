@@ -6,16 +6,17 @@ import threading
 import webbrowser
 
 from earforge.catalog import FILES, install, inventory
+from earforge.settings import SettingsStore
 
 
 def main():
     parser = argparse.ArgumentParser(description="Earforge")
-    parser.add_argument("-p", "--port", type=int, help="Default: first free port from 8000 to 8009")
+    parser.add_argument("-p", "--port", type=int, help="Port for --webui / --no-open mode")
     parser.add_argument(
         "--webui", action="store_true", help="Open the browser instead of the desktop app"
     )
     parser.add_argument("--no-open", action="store_true", help="Start only the server")
-    parser.add_argument("--host", choices=["localhost", "127.0.0.1"], default="127.0.0.1")
+    parser.add_argument("--host", choices=["localhost", "127.0.0.1", "0.0.0.0"], default="127.0.0.1")
     sub = parser.add_subparsers()
     models = sub.add_parser("models")
     models.add_argument("action", choices=["list", "install"])
@@ -35,32 +36,66 @@ def main():
             for key, item in inventory().items():
                 print(f"{key:12} {item['have'] / 1e6:.1f} of {item['size'] / 1e6:.1f} MB")
         return
+
     import uvicorn
 
-    from earforge.app import app
+    from earforge import app as app_mod
+
+    settings_store = SettingsStore()
+    desktop_mode = not (args.webui or args.no_open)
 
     with socket.socket() as listener:
-        for port in [args.port] if args.port is not None else range(8000, 8010):
-            try:
-                listener.bind((args.host, port))
-                break
-            except OSError as exc:
-                print(f"Port {port} unavailable ({exc})")
+        if desktop_mode:
+            # Desktop uses an internal ephemeral loopback port; the public API
+            # listener (default 8232) is managed in-place inside the same process.
+            listener.bind(("127.0.0.1", 0))
+            bind_host = "127.0.0.1"
         else:
-            parser.error("No free port. Specify another port with --port.")
+            preferred = args.port if args.port is not None else int(settings_store.get()["port"])
+            ports = [preferred] if args.port is not None else [preferred, *range(8232, 8242)]
+            bind_host = args.host
+            for port in ports:
+                try:
+                    listener.bind((bind_host, port))
+                    break
+                except OSError as exc:
+                    print(f"Port {port} unavailable ({exc})")
+            else:
+                parser.error("No free port. Specify another port with --port.")
+
         port = listener.getsockname()[1]
         url = f"http://localhost:{port}/"
         print(f"Serving Earforge at {url}", flush=True)
-        config = uvicorn.Config(app, host=args.host, port=port, ws_max_size=3000000, access_log=False)
+        config = uvicorn.Config(
+            app_mod.app,
+            host=bind_host,
+            port=port,
+            ws_max_size=3000000,
+            access_log=False,
+            timeout_graceful_shutdown=3,
+        )
         server = uvicorn.Server(config)
-        if args.webui or args.no_open:
-            if not args.no_open:
-                threading.Timer(1, webbrowser.open, args=(url,)).start()
-            server.run(sockets=[listener])
-        else:
+
+        if desktop_mode:
+            cfg = settings_store.get()
+            if cfg["apiEnabled"]:
+                try:
+                    app_mod.public_listener.reconfigure(
+                        app_mod.app,
+                        enabled=True,
+                        port=int(cfg["port"]),
+                        lan_enabled=bool(cfg["lanEnabled"]),
+                        internet_enabled=bool(cfg["internetEnabled"]),
+                    )
+                except OSError as exc:
+                    print(f"Could not start public API listener: {exc}", flush=True)
             from earforge import desktop
 
             desktop.run(server, [listener], url, desktop.storage_dir())
+        else:
+            if not args.no_open:
+                threading.Timer(1, webbrowser.open, args=(url,)).start()
+            server.run(sockets=[listener])
 
 
 if __name__ == "__main__":

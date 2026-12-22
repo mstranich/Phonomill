@@ -183,15 +183,17 @@ class Bridge:
 def run(server, sockets, url, storage):
     import webview
 
-    thread = threading.Thread(target=server.run, kwargs={"sockets": sockets}, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + START_TIMEOUT
-    while not server.started:
-        if not thread.is_alive():
-            raise RuntimeError("The server thread exited before it started")
-        if time.monotonic() >= deadline:
-            raise RuntimeError(f"The server did not start within {START_TIMEOUT} seconds")
-        time.sleep(0.05)
+    thread = None
+    if server is not None:
+        thread = threading.Thread(target=server.run, kwargs={"sockets": sockets}, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + START_TIMEOUT
+        while not server.started:
+            if not thread.is_alive():
+                raise RuntimeError("The server thread exited before it started")
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"The server did not start within {START_TIMEOUT} seconds")
+            time.sleep(0.05)
 
     bridge = Bridge(url)
     bridge._window = webview.create_window(
@@ -208,11 +210,9 @@ def run(server, sockets, url, storage):
         print(f"Cannot open the desktop window ({exc}). Use {url} in a browser.", flush=True)
 
     refs.clear()
-    print(f"The server is still available at {url}. Press Ctrl+C to stop.", flush=True)
-    try:
-        while not server.should_exit:
-            time.sleep(0.2)
-    except KeyboardInterrupt:
-        pass
-    server.should_exit = True
-    thread.join()
+    if server is not None and thread is not None:
+        server.should_exit = True
+        thread.join(timeout=5)
+        if thread.is_alive():
+            server.force_exit = True
+            thread.join(timeout=2)

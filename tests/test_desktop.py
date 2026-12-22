@@ -217,7 +217,7 @@ def test_desktop_missing_build(monkeypatch):
     assert client.get("/desktop/main.js").status_code == 404
 
 
-def test_server_outlives_window(clip, monkeypatch, tmp_path):
+def test_server_stops_with_window(clip, monkeypatch, tmp_path):
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     url = f"http://localhost:{listener.getsockname()[1]}/"
@@ -240,18 +240,15 @@ def test_server_outlives_window(clip, monkeypatch, tmp_path):
     )
     thread.start()
     try:
-        deadline = time.monotonic() + 15
-        while media.refs._items and time.monotonic() < deadline:
-            time.sleep(0.05)
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        assert not media.refs._items
         assert seen["open"] == 200 and seen["private"] is False
         assert seen["target"] == url + "desktop/" and isinstance(seen["api"], desktop.Bridge)
-        assert thread.is_alive()
-        assert httpx.get(f"{url}api/engine").status_code == 200
-        assert httpx.get(f"{url}api/media/{ref}").status_code == 404
     finally:
         uvicorn_server.should_exit = True
         thread.join(timeout=15)
-    assert not thread.is_alive()
+        listener.close()
 
 
 class EvalWindow:

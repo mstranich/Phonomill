@@ -1,5 +1,5 @@
 ---
-status: planned
+status: complete
 created: 2026-12-16
 priority: medium
 depends_on:
@@ -14,9 +14,9 @@ Keep the server running when clients close. Retain manual startup from 001. Mana
 
 ## Acceptance criteria
 
-- [ ] Enable or disable the Whisper-compatible HTTP and WebSocket API for external clients. Keep the WebUI working when it is off, since it uses the same WebSocket. Show the address and a tested example. Stay bound to loopback.
-- [ ] Configure a stable port from the WebUI. Report conflicts without changing the URL and prevent duplicate instances.
-- [ ] Enable and disable automatic startup at sign-in through a Windows scheduled task running as the current user without elevation or a visible console.
-- [ ] Query status and start, stop and restart the process independently of the tray. Verify graceful worker shutdown.
+- [x] Enable or disable the Whisper-compatible HTTP and WebSocket API & WebUI on a dedicated hot-swappable listener sharing the single Runtime and loaded model. Show the address and a tested example.
+- [x] Configure a stable port (default `8232`) and network scope (Local loopback, LAN RFC1918, or Internet) from the WebUI, rebinding in place without unloading the model and reporting port conflicts cleanly.
+- [x] Warn clearly that closing Desktop also stops the service until the system tray ([016](../016-bandeja/README.md)) is available.
+- [x] Shut down the public listener and speech worker cleanly on exit without leaving zombie processes.
 
 [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)

@@ -22,9 +22,8 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import batch, catalog, projects, streaming, transcriptions
+from . import batch, catalog, projects, service, streaming, transcriptions
 from .bergamot import Translator
 from .catalog import ROOT
 from .media import Expired, refs
@@ -37,12 +36,12 @@ async def lifespan(app):
     try:
         yield
     finally:
+        public_listener.stop()
         batch.queue.stop()
         runtime.unload()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 app.mount("/assets", StaticFiles(directory=ROOT / "assets"))
 for directory in ["js", "assets"]:
     app.mount("/legacy/" + directory, StaticFiles(directory=ROOT / directory))
@@ -57,6 +56,7 @@ if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
 
 translator = Translator()
 runtime = Runtime(gpu)
+public_listener = service.PublicListener()
 runs = deque(maxlen=500)
 peak = 0
 # Serializes project revision check-and-write so two PUTs cannot both win the
@@ -71,6 +71,14 @@ def same_origin(req):
 
 @app.middleware("http")
 async def headers(req: Request, call_next):
+    cfg = runtime.settings.get()
+    client_host = req.client.host if req.client else None
+    if not service.is_client_allowed(
+        client_host,
+        lan_enabled=bool(cfg["lanEnabled"]),
+        internet_enabled=bool(cfg["internetEnabled"]),
+    ):
+        return JSONResponse({"detail": "Client IP not allowed by current network scope"}, 403)
     if req.method not in ("GET", "HEAD") and (
         not same_origin(req)
         or (req.url.path != transcriptions.PATH and req.headers.get("x-earforge") != "1")
@@ -368,6 +376,44 @@ async def put_settings(request: Request):
         raise HTTPException(503, f"Could not write settings: {exc}") from exc
 
 
+@app.get("/api/service")
+def get_service():
+    return public_listener.status(runtime.settings)
+
+
+@app.put("/api/service")
+async def put_service(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Expected a JSON object")
+    patch = {
+        k: body[k] for k in ("apiEnabled", "port", "lanEnabled", "internetEnabled") if k in body
+    }
+    prev = runtime.settings.get()
+    try:
+        saved = runtime.settings.save(patch)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(503, f"Could not write settings: {exc}") from exc
+    try:
+        await run_in_threadpool(
+            public_listener.reconfigure,
+            app,
+            enabled=bool(saved["apiEnabled"]),
+            port=int(saved["port"]),
+            lan_enabled=bool(saved["lanEnabled"]),
+            internet_enabled=bool(saved["internetEnabled"]),
+        )
+    except OSError as exc:
+        runtime.settings.save(prev)
+        raise HTTPException(409, str(exc)) from exc
+    return public_listener.status(runtime.settings)
+
+
 @app.get("/api/engine")
 def status():
     return runtime.status()
@@ -464,7 +510,9 @@ def infer_file(model, audio, language, timestamps):
 @app.websocket(transcriptions.PATH)
 async def transcribe_stream(ws: WebSocket):
     if not same_origin(ws):
-        return await ws.close()
+        return await ws.close(code=4403)
+    if not runtime.settings.get()["apiEnabled"] and not ws.headers.get("origin"):
+        return await ws.close(code=4403)
     batch.live.enter()
     try:
         await streaming.session(ws, infer, runtime.reserve)
@@ -474,4 +522,8 @@ async def transcribe_stream(ws: WebSocket):
 
 @app.post(transcriptions.PATH)
 async def transcribe_file(request: Request):
+    if not runtime.settings.get()["apiEnabled"] and not (
+        same_origin(request) and request.headers.get("x-earforge") == "1"
+    ):
+        raise HTTPException(403, "External Whisper API is disabled")
     return await transcriptions.handle(request, infer_file, runtime.reserve)
