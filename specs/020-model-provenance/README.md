@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: complete
 created: 2026-12-21
 priority: high
 depends_on:
@@ -16,7 +16,7 @@ A transcript can mix models when a file is resumed or retranscribed with another
 
 - [x] Store each model used in the project with a stable identity built from its repository, revision and file hashes. Link every word and completed block to its model. Keep projects without this data readable.
 - [x] Continue an unfinished file only with the model that started it. Before transcribing with another model, ask whether to switch back or retranscribe the whole file.
-- [ ] Show the model name when the pointer rests on a subtitle in Script, Timeline and Tracks. Keep identifiers out of the interface.
-- [ ] Retranscribe the whole file or only the missing parts with a chosen model.
+- [x] Show the model name when the pointer rests on a subtitle in Script, Timeline and Tracks. Keep identifiers out of the interface.
+- [x] Retranscribe the whole file or only the missing parts with a chosen model.
 
 [Design](../../docs/design/projects.md) · [Research](../../docs/research/README.md)

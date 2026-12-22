@@ -8,16 +8,22 @@ import { SpeechSessionService } from '../services/speech-session.service';
 import { EditorComponent } from './editor.component';
 
 const nano = { id: 'n1', key: 'q4', repo: 'org/nano', revision: 'r1' };
+const large = { id: 'l1', key: 'large-q4', repo: 'org/large', revision: 'r2' };
 
 describe('EditorComponent resume with another model', () => {
   let editor: {
     resumeFile(): void;
     resumeWithStartedModel(): Promise<void>;
+    resumeMissingWithSelected(): void;
     retranscribeWithSelected(): void;
     modelChoice(): { started: string; selected: string } | null;
+    wordsModelTitle(words: readonly { model?: string }[]): string | null;
+    cueModelTitle(cue: { from: number; to: number }): string | null;
+    trackClipTitle(turn: { words: readonly { model?: string }[] }): string;
   };
   let engine: EngineClient;
   let speech: SpeechSessionService;
+  let session: MediaSessionService;
   let transcribe: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
@@ -38,7 +44,7 @@ describe('EditorComponent resume with another model', () => {
     editor = TestBed.createComponent(EditorComponent).componentInstance as unknown as typeof editor;
     engine = TestBed.inject(EngineClient);
     speech = TestBed.inject(SpeechSessionService);
-    const session = TestBed.inject(MediaSessionService);
+    session = TestBed.inject(MediaSessionService);
     URL.createObjectURL = vi.fn(() => 'blob:x') as unknown as typeof URL.createObjectURL;
     session.openLocalFile(new File([new Uint8Array(8)], 'clip.wav', { type: 'audio/wav' }));
     session.insertBlockWords(session.documentId(), 0, 2, [{ text: 'one', start: 0, end: 1 }], nano);
@@ -73,5 +79,25 @@ describe('EditorComponent resume with another model', () => {
     editor.resumeFile();
     expect(editor.modelChoice()).toBeNull();
     expect(transcribe).toHaveBeenCalledWith(expect.anything(), true);
+  });
+
+  it('resumes only missing parts with the selected model after the mismatch prompt', () => {
+    editor.resumeFile();
+    editor.resumeMissingWithSelected();
+    expect(transcribe).toHaveBeenCalledWith(expect.anything(), true);
+    expect(editor.modelChoice()).toBeNull();
+  });
+
+  it('shows human-readable model names on hover without exposing identifiers', () => {
+    session.insertBlockWords(session.documentId(), 2, 4, [{ text: 'two', start: 2, end: 3 }], large);
+    const words = session.words();
+    expect(editor.wordsModelTitle([words[0]])).toBe('Nano');
+    expect(editor.wordsModelTitle([words[1]])).toBe('Cohere Transcribe 2B');
+    expect(editor.cueModelTitle({ from: 0, to: 2 })).toBe('Nano, Cohere Transcribe 2B');
+    expect(editor.trackClipTitle({ words })).toBe(
+      'Nano, Cohere Transcribe 2B · Click to play · Shift-click to change speaker',
+    );
+    expect(editor.cueModelTitle({ from: 0, to: 2 })).not.toContain('n1');
+    expect(editor.cueModelTitle({ from: 0, to: 2 })).not.toContain('l1');
   });
 });

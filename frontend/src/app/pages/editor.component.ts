@@ -272,14 +272,35 @@ function validLimits(limits: CueLimits): boolean {
                       Separate speakers
                     </label>
                     @if (session.mode() === 'file' && session.file() && !speech.busy()) {
-                      <button
-                        type="button"
-                        class="btn"
-                        [disabled]="projects.loading()"
-                        (click)="retranscribeFromMenu()"
-                      >
-                        Transcribe
-                      </button>
+                      @if (session.words().length === 0) {
+                        <button
+                          type="button"
+                          class="btn"
+                          [disabled]="projects.loading()"
+                          (click)="retranscribeFromMenu()"
+                        >
+                          Transcribe
+                        </button>
+                      } @else {
+                        <button
+                          type="button"
+                          class="btn"
+                          [disabled]="projects.loading()"
+                          (click)="retranscribeFromMenu()"
+                        >
+                          Retranscribe all with {{ modelName(selectedModel()) }}
+                        </button>
+                        @if (session.isPartial()) {
+                          <button
+                            type="button"
+                            class="btn"
+                            [disabled]="projects.loading()"
+                            (click)="resumeMissingFromMenu()"
+                          >
+                            Transcribe missing with {{ modelName(selectedModel()) }}
+                          </button>
+                        }
+                      }
                     }
                   </div>
                 }
@@ -368,6 +389,9 @@ function validLimits(limits: CueLimits): boolean {
             </div>
             <button type="button" class="btn primary" (click)="resumeWithStartedModel()">
               Continue with {{ modelName(choice.started) }}
+            </button>
+            <button type="button" class="btn" (click)="resumeMissingWithSelected()">
+              Continue missing with {{ modelName(choice.selected) }}
             </button>
             <button type="button" class="btn" (click)="retranscribeWithSelected()">
               Retranscribe all with {{ modelName(choice.selected) }}
@@ -823,12 +847,13 @@ function validLimits(limits: CueLimits): boolean {
                         {{ session.speakerName(turn.speaker) }}
                       </button>
                       {{ ' ' }}<small>{{ formatClock(turn.start) }}</small>
-                      <p>
+                      <p [attr.title]="wordsModelTitle(turn.words)">
                         @for (w of turn.words; track w.id) {
                           <span
                             class="w"
                             [class.now]="session.mode() !== 'live' && w.id === activeWordId()"
                             [class.sel]="isWordSelected(w.id)"
+                            [attr.title]="wordsModelTitle([w])"
                             (click)="onWordClick(w.id, w.start, $event)"
                             >{{ w.text }}</span>{{ ' ' }}
                         }
@@ -880,6 +905,7 @@ function validLimits(limits: CueLimits): boolean {
                         [class.now]="w.id === activeWordId()"
                         [style.left.%]="winX(w.start, win)"
                         [style.top.px]="14 + (idx % 5) * 25"
+                        [attr.title]="wordsModelTitle([w])"
                         (click)="session.seek(w.start)"
                         >{{ w.text }}</span
                       >
@@ -903,6 +929,7 @@ function validLimits(limits: CueLimits): boolean {
                           ', ' +
                           cueText(c.lines)
                         "
+                        [attr.title]="cueModelTitle(c)"
                         (click)="onCueSelect($event, ci)"
                       >
                         <span>{{ cueText(c.lines) }}</span>
@@ -1039,7 +1066,7 @@ function validLimits(limits: CueLimits): boolean {
                               ': ' +
                               turnText(turn)
                             "
-                            title="Click to play · Shift-click to change speaker"
+                            [attr.title]="trackClipTitle(turn)"
                           >
                             <svg
                               viewBox="0 0 1000 60"
@@ -1979,9 +2006,16 @@ export class EditorComponent implements OnInit {
     this.translations.set(next);
   }
 
+  protected readonly selectedModel = computed(() => this.engine.activeSpeechOptions().model);
+
   protected retranscribeFromMenu(): void {
     this.openMenu.set(null);
     this.transcribeFile();
+  }
+
+  protected resumeMissingFromMenu(): void {
+    this.openMenu.set(null);
+    this.resumeFile();
   }
 
   protected transcribeFile(): void {
@@ -2021,6 +2055,13 @@ export class EditorComponent implements OnInit {
     void this.speech.transcribeFile(file, true);
   }
 
+  protected resumeMissingWithSelected(): void {
+    const file = this.session.file();
+    this.modelChoice.set(null);
+    if (!file || !this.confirmRetranscribe()) return;
+    void this.speech.transcribeFile(file, true);
+  }
+
   protected retranscribeWithSelected(): void {
     const file = this.session.file();
     this.modelChoice.set(null);
@@ -2030,6 +2071,34 @@ export class EditorComponent implements OnInit {
 
   protected modelName(key: string): string {
     return key === 'large-q4' ? 'Cohere Transcribe 2B' : key === 'q4' ? 'Nano' : key;
+  }
+
+  protected wordsModelTitle(words: readonly { model?: string }[]): string | null {
+    const known = this.session.knownModels();
+    const names: string[] = [];
+    for (const w of words) {
+      const key = w.model ? known[w.model]?.key : undefined;
+      if (!key) continue;
+      const name = this.modelName(key);
+      if (!names.includes(name)) names.push(name);
+    }
+    if (names.length === 0) {
+      const fallback = this.session.projectModel();
+      if (!fallback) return null;
+      names.push(this.modelName(fallback));
+    }
+    return names.join(', ');
+  }
+
+  protected cueModelTitle(cue: EditableCue): string | null {
+    return this.wordsModelTitle(this.session.words().slice(cue.from, cue.to));
+  }
+
+  protected trackClipTitle(turn: TranscriptTurn): string {
+    const model = this.wordsModelTitle(turn.words);
+    return model
+      ? `${model} · Click to play · Shift-click to change speaker`
+      : 'Click to play · Shift-click to change speaker';
   }
 
   protected cancelAndReset(): void {
