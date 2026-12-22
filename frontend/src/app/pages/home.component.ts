@@ -4,7 +4,7 @@ import { OpenedMedia, PLATFORM_ADAPTER } from '../platform/platform.tokens';
 import { EngineClient } from '../services/engine-client.service';
 import { MediaSessionService } from '../services/media-session.service';
 import { PackageClient } from '../services/package-client.service';
-import { SavedTranscript, SessionStore } from '../services/session-store.service';
+import { LiveRecordingMeta, LiveRecordingStore } from '../services/live-recording-store.service';
 import { SpeechSessionService } from '../services/speech-session.service';
 
 @Component({
@@ -72,10 +72,10 @@ import { SpeechSessionService } from '../services/speech-session.service';
         </section>
       }
 
-      @if (store.error()) {
+      @if (liveStore.error()) {
         <section class="card pad alert row" role="alert">
-          <span class="err fill">{{ store.error() }}</span>
-          <button type="button" class="btn" (click)="store.error.set(null)">Dismiss</button>
+          <span class="err fill">{{ liveStore.error() }}</span>
+          <button type="button" class="btn" (click)="liveStore.error.set(null)">Dismiss</button>
         </section>
       }
 
@@ -91,6 +91,44 @@ import { SpeechSessionService } from '../services/speech-session.service';
           <button type="button" class="btn" (click)="openSaved(rec)">Review</button>
           <button type="button" class="btn" (click)="keepRecording(rec)">Save</button>
           <button type="button" class="btn" (click)="discardRecording(rec)">Discard</button>
+        </section>
+      }
+
+      @if (savedRecordings().length > 0) {
+        <section class="card">
+          <div class="row pad">
+            <h2 class="fill">Saved live recordings</h2>
+          </div>
+          <table class="grid">
+            <thead>
+              <tr>
+                <th scope="col">Recording</th>
+                <th scope="col">Length</th>
+                <th scope="col">Recorded</th>
+                <th scope="col">Status</th>
+                <th scope="col"></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of savedRecordings(); track item.key) {
+                <tr>
+                  <td class="name">{{ item.name || item.key }}</td>
+                  <td>{{ formatLength(item.durationSec) }}</td>
+                  <td>{{ formatDate(item.savedAt) }}</td>
+                  <td>
+                    @if ((item.speakerCount ?? 1) > 1) {
+                      Speakers to review
+                    } @else {
+                      Complete
+                    }
+                  </td>
+                  <td>
+                    <button type="button" class="btn" (click)="openSaved(item)">Open</button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
         </section>
       }
 
@@ -143,23 +181,28 @@ export class HomeComponent implements OnInit {
   protected readonly platform = inject(PLATFORM_ADAPTER);
   protected readonly engine = inject(EngineClient);
   protected readonly packages = inject(PackageClient);
-  protected readonly store = inject(SessionStore);
+  protected readonly liveStore = inject(LiveRecordingStore);
   private readonly session = inject(MediaSessionService);
   private readonly speech = inject(SpeechSessionService);
   private readonly router = inject(Router);
   protected readonly lastOpened = signal<string | null>(null);
   protected readonly openError = signal<string | null>(null);
 
-  protected readonly hasRecent = computed(() => this.store.transcripts().length > 0);
+  protected readonly hasRecent = computed(
+    () => this.liveStore.recordings().length > 0 || this.recentProjects().length > 0,
+  );
   protected readonly gpuName = computed(() => this.engine.usage()?.gpu ?? null);
 
   protected readonly undecidedRecording = computed(
-    () => this.store.transcripts().find((t) => t.undecidedLive) ?? null,
+    () => this.liveStore.recordings().find((t) => t.undecidedLive) ?? null,
   );
 
-  protected readonly recentProjects = computed(() =>
-    this.store.transcripts().filter((t) => !t.undecidedLive),
+  protected readonly savedRecordings = computed(() =>
+    this.liveStore.recordings().filter((t) => !t.undecidedLive),
   );
+
+  /** File recents are kept separate from live recordings (disk index planned in spec 019). */
+  protected readonly recentProjects = signal<LiveRecordingMeta[]>([]);
 
   protected readonly nanoInfo = computed(() => this.packages.inventory()['q4'] ?? null);
   protected readonly nanoInstalled = computed(() => {
@@ -207,7 +250,7 @@ export class HomeComponent implements OnInit {
 
   ngOnInit(): void {
     void this.packages.refresh();
-    void this.store.importLegacyOnce().then(() => this.store.refresh());
+    void this.liveStore.refresh();
   }
 
   private async prepareDocumentSwitch(): Promise<boolean> {
@@ -275,9 +318,9 @@ export class HomeComponent implements OnInit {
     await this.router.navigateByUrl('/editor');
   }
 
-  async openSaved(item: SavedTranscript): Promise<void> {
+  async openSaved(item: LiveRecordingMeta): Promise<void> {
     if (!(await this.prepareDocumentSwitch())) return;
-    const detail = await this.store.loadTranscript(item.key);
+    const detail = await this.liveStore.loadRecording(item.key);
     if (!detail) return;
     this.session.openSavedDocument(
       detail.key,
@@ -287,17 +330,17 @@ export class HomeComponent implements OnInit {
       detail.audioBlob,
       detail.peaks,
       detail.complete,
-      detail.completedBlocks,
+      undefined,
       detail.durationSec,
       Boolean(detail.undecidedLive),
     );
     await this.router.navigateByUrl('/editor');
   }
 
-  async keepRecording(item: SavedTranscript): Promise<void> {
-    const doc = await this.store.loadTranscript(item.key);
+  async keepRecording(item: LiveRecordingMeta): Promise<void> {
+    const doc = await this.liveStore.loadRecording(item.key);
     if (!doc) return;
-    await this.store.saveTranscript(
+    await this.liveStore.saveRecording(
       {
         key: doc.key,
         name: doc.name,
@@ -306,7 +349,6 @@ export class HomeComponent implements OnInit {
         complete: doc.complete,
         savedAt: doc.savedAt,
         durationSec: doc.durationSec,
-        isLive: true,
         undecidedLive: false,
       },
       doc.words,
@@ -315,8 +357,8 @@ export class HomeComponent implements OnInit {
     );
   }
 
-  async discardRecording(item: SavedTranscript): Promise<void> {
-    await this.store.deleteTranscript(item.key);
+  async discardRecording(item: LiveRecordingMeta): Promise<void> {
+    await this.liveStore.deleteRecording(item.key);
   }
 
   async startLive(): Promise<void> {
@@ -329,14 +371,14 @@ export class HomeComponent implements OnInit {
     await this.router.navigateByUrl('/editor');
   }
 
-  deleteSaved(item: SavedTranscript): void {
+  deleteSaved(item: LiveRecordingMeta): void {
     if (
       typeof window !== 'undefined' &&
       !window.confirm(`Remove saved item "${item.name || item.key}"?`)
     ) {
       return;
     }
-    void this.store.deleteTranscript(item.key);
+    void this.liveStore.deleteRecording(item.key);
   }
 
   formatClock(seconds: number): string {
@@ -355,14 +397,9 @@ export class HomeComponent implements OnInit {
     return `${Math.round(seconds)} s`;
   }
 
-  formatStoppedStatus(item: SavedTranscript): string {
-    const at = item.stoppedAtSec;
-    if (!at || at <= 0) return 'Stopped';
-    if (at >= 60) {
-      const mins = at / 60;
-      return `Stopped at ${mins >= 10 ? Math.round(mins) : mins.toFixed(1)} min`;
-    }
-    return `Stopped at ${Math.round(at)} s`;
+  formatStoppedStatus(item: LiveRecordingMeta): string {
+    if (item.complete) return 'Complete';
+    return 'Stopped';
   }
 
   /** Same date, written to follow other words in a sentence. */

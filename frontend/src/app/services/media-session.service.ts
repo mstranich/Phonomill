@@ -7,7 +7,7 @@ import { EditableCue, cueText, derivedCues, validCueEdits } from '../utils/subti
 import { EngineClient } from './engine-client.service';
 import { ProjectCue, ProjectDoc, ProjectModel, ProjectSync } from './project-sync.service';
 import { blockModelKeys, packModels, unpackModel } from '../utils/provenance';
-import { SessionStore } from './session-store.service';
+import { LiveRecordingStore } from './live-recording-store.service';
 
 export type VideoMode = 'inline' | 'pip' | 'hidden';
 export type EditorView = 'script' | 'timeline' | 'tracks';
@@ -58,7 +58,7 @@ function toProjectCue(cue: EditableCue): ProjectCue {
 
 @Injectable({ providedIn: 'root' })
 export class MediaSessionService {
-  private readonly store = inject(SessionStore);
+  private readonly liveStore = inject(LiveRecordingStore);
   private readonly engine = inject(EngineClient);
   private readonly projects = inject(ProjectSync);
 
@@ -216,14 +216,13 @@ export class MediaSessionService {
 
   openReference(media: ReferenceMedia): void {
     const source = new HttpMediaSource(media.name, media.url, media.size);
-    // References wait for the project load; the legacy store is only a fallback.
-    this.openDocument(source, media.url, media.video, false);
+    // References are persisted exclusively as `.json` projects via ProjectSync.
+    this.openDocument(source, media.url, media.video);
     this.activeReference = media;
     const docId = this.documentId();
     void this.projects.begin(media.ref, media.release).then((doc) => {
       if (docId !== this.documentId()) return;
       if (doc) this.applyProject(doc);
-      else void this.restoreSavedForFile(source, docId);
     });
   }
 
@@ -256,18 +255,12 @@ export class MediaSessionService {
     this.editedCues.set(validCueEdits(doc.cues, doc.words.length));
   }
 
-  private openDocument(
-    source: MediaSource,
-    url: string,
-    video: boolean,
-    restoreStore = true,
-  ): void {
+  private openDocument(source: MediaSource, url: string, video: boolean): void {
     this.stopAudioElement();
     this.releaseDocument();
     this.engine.rightNotice.set('');
     this.engine.lastTiming.set(null);
     this.documentId.update((n) => n + 1);
-    const docId = this.documentId();
     this.activeKey.set(null);
     this.isPartial.set(false);
     this.pendingLiveDecision.set(false);
@@ -289,29 +282,6 @@ export class MediaSessionService {
     this.editedCues.set(null);
     if (!video) {
       this.attachAudioElement(url);
-    }
-    if (restoreStore) {
-      void this.restoreSavedForFile(source, docId);
-    }
-  }
-
-  private async restoreSavedForFile(source: ByteSource, docId: number): Promise<void> {
-    try {
-      const fp = await this.store.fingerprint(source);
-      const saved = await this.store.findByFingerprint(fp, 'q4');
-      if (!saved || docId !== this.documentId() || this.words().length > 0) return;
-      this.activeKey.set(saved.key);
-      this.isPartial.set(!saved.complete);
-      this.words.set(saved.words.map((w, i) => ({ ...w, id: i })));
-      this.completedBlocks.set(saved.completedBlocks ? [...saved.completedBlocks] : []);
-      if (saved.speakers.length > 0) {
-        this.speakers.set([...saved.speakers]);
-      }
-      if (saved.peaks && saved.peaks.length > 0) {
-        this.waveformPeaks.set(new Float32Array(saved.peaks));
-      }
-    } catch {
-      // Ignore recovery failure
     }
   }
 
@@ -591,8 +561,8 @@ export class MediaSessionService {
       return [...list, `Speaker ${list.length + 1}`];
     });
     const key = this.activeKey();
-    if (key) {
-      void this.store.updateSpeakers(key, this.words(), this.speakers());
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
     }
     return newIndex;
   }
@@ -605,8 +575,8 @@ export class MediaSessionService {
     );
     this.syncCueSpeakers();
     const key = this.activeKey();
-    if (key) {
-      void this.store.updateSpeakers(key, this.words(), this.speakers());
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
     }
   }
 
@@ -624,8 +594,8 @@ export class MediaSessionService {
     if (!trimmed) return;
     this.speakers.update((list) => list.map((item, i) => (i === index ? trimmed : item)));
     const key = this.activeKey();
-    if (key) {
-      void this.store.updateSpeakers(key, this.words(), this.speakers());
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
     }
   }
 
@@ -636,8 +606,8 @@ export class MediaSessionService {
     );
     this.syncCueSpeakers();
     const key = this.activeKey();
-    if (key) {
-      void this.store.updateSpeakers(key, this.words(), this.speakers());
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
     }
   }
 

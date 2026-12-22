@@ -3,7 +3,6 @@ import { TestBed } from '@angular/core/testing';
 import { blockModelKeys, packModels, unpackModel } from '../utils/provenance';
 import { MediaSessionService } from './media-session.service';
 import { ProjectDoc, ProjectModel, ProjectSync } from './project-sync.service';
-import { SessionStore } from './session-store.service';
 import { SpeechSessionService } from './speech-session.service';
 
 const nano: ProjectModel = { id: 'n1', key: 'q4', repo: 'org/nano', revision: 'r1' };
@@ -95,9 +94,6 @@ describe('model provenance', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient()] });
     const speech = TestBed.inject(SpeechSessionService);
     const session = TestBed.inject(MediaSessionService);
-    const store = TestBed.inject(SessionStore);
-    vi.spyOn(store, 'saveTranscript').mockResolvedValue();
-    vi.spyOn(store, 'fingerprint').mockResolvedValue('fp');
     const partialAtFinal: boolean[] = [];
     const fakeWs = {
       readyState: WebSocket.OPEN,

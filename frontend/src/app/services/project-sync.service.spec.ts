@@ -3,7 +3,6 @@ import { TestBed } from '@angular/core/testing';
 import { ReferenceMedia } from '../platform/platform.tokens';
 import { MediaSessionService } from './media-session.service';
 import { ProjectDoc, ProjectSync } from './project-sync.service';
-import { SessionStore } from './session-store.service';
 
 type FetchCall = { method: string; url: string; body: unknown };
 
@@ -281,26 +280,15 @@ describe('ProjectSync', () => {
     }
   });
 
-  it('C1: the project load wins over a stale IndexedDB transcript and no old PUT is sent', async () => {
+  it('C1: openReference loads the project and never touches IndexedDB', async () => {
     const calls = controlledFetch();
     TestBed.configureTestingModule({ providers: [provideHttpClient()] });
-    const store = TestBed.inject(SessionStore);
-    vi.spyOn(store, 'fingerprint').mockResolvedValue('fp-old');
-    vi.spyOn(store, 'findByFingerprint').mockResolvedValue({
-      key: 'fp-old',
-      words: [{ id: 0, text: 'old', start: 0, end: 1, speaker: 0 }],
-      completedBlocks: [],
-      speakers: [],
-      complete: true,
-      peaks: [],
-    } as never);
     const session = TestBed.inject(MediaSessionService);
     const create = URL.createObjectURL;
     URL.createObjectURL = vi.fn(() => 'blob:test');
     try {
       void session.openReference(refMedia('rA'));
       await tick();
-      // The project GET is still pending: the stale transcript must not land yet.
       expect(session.words().map((w) => w.text)).toEqual([]);
       calls[0].deferred.resolve(
         resp(200, projectDoc(2, [{ text: 'new', start: 0, end: 1, speaker: 0 }])),
@@ -313,19 +301,9 @@ describe('ProjectSync', () => {
     }
   });
 
-  it('C2: with no stored project the legacy IndexedDB transcript is still restored', async () => {
+  it('C2: with no stored project (404) words stay empty and no PUT is sent', async () => {
     const calls = controlledFetch();
     TestBed.configureTestingModule({ providers: [provideHttpClient()] });
-    const store = TestBed.inject(SessionStore);
-    vi.spyOn(store, 'fingerprint').mockResolvedValue('fp-old');
-    vi.spyOn(store, 'findByFingerprint').mockResolvedValue({
-      key: 'fp-old',
-      words: [{ id: 0, text: 'old', start: 0, end: 1, speaker: 0 }],
-      completedBlocks: [],
-      speakers: [],
-      complete: true,
-      peaks: [],
-    } as never);
     const session = TestBed.inject(MediaSessionService);
     const create = URL.createObjectURL;
     URL.createObjectURL = vi.fn(() => 'blob:test');
@@ -334,7 +312,8 @@ describe('ProjectSync', () => {
       await tick();
       calls[0].deferred.resolve(resp(404));
       await tick();
-      expect(session.words().map((w) => w.text)).toEqual(['old']);
+      expect(session.words()).toEqual([]);
+      expect(calls.every((c) => c.method === 'GET')).toBe(true);
     } finally {
       URL.createObjectURL = create;
     }

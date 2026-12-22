@@ -20,7 +20,7 @@ import { EditorView, MediaSessionService, TranscriptTurn } from '../services/med
 import { EngineClient } from '../services/engine-client.service';
 import { PackageClient } from '../services/package-client.service';
 import { ProjectSync } from '../services/project-sync.service';
-import { SessionStore } from '../services/session-store.service';
+import { LiveRecordingStore } from '../services/live-recording-store.service';
 import { LiveSource, SpeechSessionService } from '../services/speech-session.service';
 import { SubtitleCue } from '../utils/cues';
 import {
@@ -301,10 +301,10 @@ function validLimits(limits: CueLimits): boolean {
           </section>
         }
 
-        @if (store.error()) {
+        @if (liveStore.error()) {
           <section class="card pad row alert" role="alert">
-            <span class="err fill">{{ store.error() }}</span>
-            <button type="button" class="btn" (click)="store.error.set(null)">Dismiss</button>
+            <span class="err fill">{{ liveStore.error() }}</span>
+            <button type="button" class="btn" (click)="liveStore.error.set(null)">Dismiss</button>
           </section>
         }
 
@@ -1469,7 +1469,7 @@ export class EditorComponent implements OnInit {
   protected readonly cueText = cueText;
   protected readonly session = inject(MediaSessionService);
   protected readonly speech = inject(SpeechSessionService);
-  protected readonly store = inject(SessionStore);
+  protected readonly liveStore = inject(LiveRecordingStore);
   protected readonly projects = inject(ProjectSync);
   protected readonly translator = inject(LanguageClient);
   protected readonly packages = inject(PackageClient);
@@ -2045,9 +2045,9 @@ export class EditorComponent implements OnInit {
     this.session.pendingLiveDecision.set(false);
     this.session.mode.set('saved');
     if (key) {
-      const doc = await this.store.loadTranscript(key);
+      const doc = await this.liveStore.loadRecording(key);
       if (doc) {
-        await this.store.saveTranscript(
+        await this.liveStore.saveRecording(
           {
             key: doc.key,
             name: doc.name,
@@ -2055,7 +2055,6 @@ export class EditorComponent implements OnInit {
             language: doc.language,
             complete: doc.complete,
             durationSec: doc.durationSec,
-            isLive: true,
             undecidedLive: false,
           },
           doc.words,
@@ -2070,7 +2069,7 @@ export class EditorComponent implements OnInit {
     const key = this.session.activeKey();
     this.session.pendingLiveDecision.set(false);
     if (key) {
-      await this.store.deleteTranscript(key);
+      await this.liveStore.deleteRecording(key);
     }
     await this.router.navigateByUrl('/home');
   }

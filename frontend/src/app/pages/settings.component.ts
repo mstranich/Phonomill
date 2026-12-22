@@ -3,7 +3,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { EngineClient } from '../services/engine-client.service';
 import { PackageClient } from '../services/package-client.service';
-import { SessionStore } from '../services/session-store.service';
+import { LiveRecordingStore } from '../services/live-recording-store.service';
 import { decodeAudio } from '../utils/decode';
 
 const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
@@ -184,13 +184,13 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
           <div>
             <b>Recordings</b>
             <small>
-              Stored in this browser ({{ store.transcripts().length }} items, {{ storageMb() }} MB).
+              Stored in this browser ({{ store.recordings().length }} items, {{ storageMb() }} MB).
             </small>
           </div>
           <button
             type="button"
             class="btn"
-            [disabled]="store.transcripts().length === 0"
+            [disabled]="store.recordings().length === 0"
             (click)="clearStorage()"
           >
             Clear
@@ -268,7 +268,7 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
 export class SettingsComponent implements OnInit {
   protected readonly engine = inject(EngineClient);
   protected readonly packages = inject(PackageClient);
-  protected readonly store = inject(SessionStore);
+  protected readonly store = inject(LiveRecordingStore);
 
   protected draftModel = 'q4';
   protected draftDevice = 'cpu';
@@ -284,7 +284,7 @@ export class SettingsComponent implements OnInit {
   protected readonly hasGpu = computed(() => Boolean(this.engine.usage()?.gpu));
 
   protected readonly storageMb = computed(() => {
-    const bytes = this.store.transcripts().reduce((sum, t) => sum + (t.audioBytes ?? 0), 0);
+    const bytes = this.store.recordings().reduce((sum, t) => sum + (t.audioBytes ?? 0), 0);
     return (bytes / 1e6).toFixed(1);
   });
 
@@ -380,9 +380,9 @@ export class SettingsComponent implements OnInit {
     ) {
       return;
     }
-    const keys = this.store.transcripts().map((t) => t.key);
+    const keys = this.store.recordings().map((t) => t.key);
     for (const k of keys) {
-      await this.store.deleteTranscript(k);
+      await this.store.deleteRecording(k);
     }
   }
 

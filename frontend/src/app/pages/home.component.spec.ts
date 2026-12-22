@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { ReferenceMedia, PLATFORM_ADAPTER, PlatformAdapter } from '../platform/platform.tokens';
 import { MediaSessionService } from '../services/media-session.service';
-import { SessionStore } from '../services/session-store.service';
+import { LiveRecordingStore } from '../services/live-recording-store.service';
 import { SpeechSessionService } from '../services/speech-session.service';
 import { HomeComponent } from './home.component';
 
@@ -11,7 +11,7 @@ describe('HomeComponent (D1-D3 regressions)', () => {
   let component: HomeComponent;
   let speech: SpeechSessionService;
   let session: MediaSessionService;
-  let store: SessionStore;
+  let store: LiveRecordingStore;
   let platform: PlatformAdapter;
   let router: Router;
 
@@ -34,7 +34,7 @@ describe('HomeComponent (D1-D3 regressions)', () => {
     component = fixture.componentInstance;
     speech = TestBed.inject(SpeechSessionService);
     session = TestBed.inject(MediaSessionService);
-    store = TestBed.inject(SessionStore);
+    store = TestBed.inject(LiveRecordingStore);
     router = TestBed.inject(Router);
     vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
   });
@@ -73,7 +73,7 @@ describe('HomeComponent (D1-D3 regressions)', () => {
     vi.spyOn(session, 'openLocalFile').mockImplementation(() => {});
     vi.spyOn(session, 'openLiveSession').mockImplementation(() => {});
     vi.spyOn(session, 'openSavedDocument').mockImplementation(() => {});
-    vi.spyOn(store, 'loadTranscript').mockResolvedValue({
+    vi.spyOn(store, 'loadRecording').mockResolvedValue({
       key: 'k1',
       name: 'Saved',
       model: 'q4',

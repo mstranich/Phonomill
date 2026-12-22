@@ -7,7 +7,7 @@ import { Diarizer, LanguageClient } from './language-client.service';
 import { MediaSessionService } from './media-session.service';
 import { PackageClient } from './package-client.service';
 import { ProjectModel } from './project-sync.service';
-import { SessionStore } from './session-store.service';
+import { LiveRecordingStore } from './live-recording-store.service';
 
 export type SpeechState = 'idle' | 'connecting' | 'transcribing' | 'recording' | 'finalizing';
 export type LiveSource = 'mic' | 'tab';
@@ -37,7 +37,7 @@ const TARGET_RATE = 16000;
 export class SpeechSessionService {
   private readonly session = inject(MediaSessionService);
   private readonly engine = inject(EngineClient);
-  private readonly store = inject(SessionStore);
+  private readonly liveStore = inject(LiveRecordingStore);
   private readonly langClient = inject(LanguageClient);
   private readonly packages = inject(PackageClient);
 
@@ -160,18 +160,11 @@ export class SpeechSessionService {
     if (seq !== this.jobSeq || this.cancelled) return;
 
     this.session.setWaveformFromPcm(pcm);
-    const peaksArr = this.session.waveformPeaks();
-    const peaks = peaksArr ? Array.from(peaksArr, (v) => Math.round(v * 1000) / 1000) : undefined;
     const totalSec = pcm.length / TARGET_RATE;
     this.totalSeconds.set(totalSec);
     if (this.session.duration() <= 0) {
       this.session.duration.set(totalSec);
     }
-
-    const fp = await this.store.fingerprint(source).catch(() => `${source.name}-${source.size}`);
-    const saveKey = `${fp}|${opts.model}|auto|verbatim`;
-    this.activeSaveKey = saveKey;
-    this.session.activeKey.set(saveKey);
 
     try {
       const ws = await this.openSocket();
@@ -268,19 +261,6 @@ export class SpeechSessionService {
         });
         this.completedSeconds.set(Math.min(totalSec, doneSec));
         this.tentativeText.set('');
-        void this.store.saveTranscript(
-          {
-            key: saveKey,
-            name: source.name,
-            model: opts.model,
-            complete: false,
-            durationSec: totalSec,
-            stoppedAtSec: Math.min(totalSec, doneSec),
-          },
-          this.session.words(),
-          this.session.speakers(),
-          { preserveComplete: true, peaks, completedBlocks: this.session.completedBlocks() },
-        );
       }
 
       if (!this.cancelled && seq === this.jobSeq && this.session.documentId() === docId) {
@@ -290,19 +270,6 @@ export class SpeechSessionService {
         const allDone = remaining.length === 0;
         this.session.isPartial.set(!allDone);
         this.engine.rightNotice.set(allDone ? 'Project saved' : '');
-        await this.store.saveTranscript(
-          {
-            key: saveKey,
-            name: source.name,
-            model: opts.model,
-            complete: allDone,
-            durationSec: totalSec,
-            stoppedAtSec: allDone ? undefined : Math.min(totalSec, doneSec),
-          },
-          this.session.words(),
-          this.session.speakers(),
-          { peaks, completedBlocks: this.session.completedBlocks() },
-        );
       }
     } catch (err) {
       if (!this.cancelled && seq === this.jobSeq) {
@@ -598,14 +565,13 @@ export class SpeechSessionService {
       this.session.pendingLiveDecision.set(true);
       const peaksArr = this.session.waveformPeaks();
       const peaks = peaksArr ? Array.from(peaksArr, (v) => Math.round(v * 1000) / 1000) : undefined;
-      await this.store.saveTranscript(
+      await this.liveStore.saveRecording(
         {
           key: this.activeSaveKey,
           name: this.session.mediaName() ?? 'Live recording',
           model: this.activeModel,
           complete,
           durationSec: this.session.duration(),
-          isLive: true,
           undecidedLive: true,
         },
         this.session.words(),
