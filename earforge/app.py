@@ -23,7 +23,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import batch, catalog, projects, service, streaming, transcriptions
+from . import batch, catalog, projects, service, streaming, transcriptions, watch
 from .bergamot import Translator
 from .catalog import ROOT
 from .media import Expired, refs
@@ -33,10 +33,12 @@ from .runtime import Busy, Runtime
 @asynccontextmanager
 async def lifespan(app):
     batch.queue.attach(runtime, lock=_PROJECT_LOCK)
+    watch.watcher.attach(batch.queue)
     try:
         yield
     finally:
         public_listener.stop()
+        watch.watcher.stop()
         batch.queue.stop()
         runtime.unload()
 
@@ -290,6 +292,46 @@ async def batch_open(request: Request):
     if opened is None:
         raise HTTPException(404, "No finished output to open")
     return opened
+
+
+@app.get("/api/watch")
+def watch_list():
+    return watch.watcher.list()
+
+
+@app.post("/api/watch")
+async def watch_create(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Invalid JSON object")
+    try:
+        return watch.watcher.create(body)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.patch("/api/watch/{rule_id}")
+async def watch_update(rule_id: str, request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Invalid JSON object")
+    updated = watch.watcher.update(rule_id, body)
+    if updated is None:
+        raise HTTPException(404, "No such watched folder")
+    return updated
+
+
+@app.delete("/api/watch/{rule_id}")
+def watch_delete(rule_id: str):
+    if not watch.watcher.delete(rule_id):
+        raise HTTPException(404, "No such watched folder")
+    return watch.watcher.list()
 
 
 @app.get("/api/models")

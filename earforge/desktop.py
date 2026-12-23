@@ -142,6 +142,15 @@ class Bridge:
             return None
         return self._batch.add_folder(picked[0])
 
+    def pick_watch_folder(self):
+        self._desktop_origin()
+        import webview
+
+        picked = self._pick(webview.FileDialog.FOLDER, allow_multiple=False)
+        if not picked:
+            return None
+        return picked[0]
+
     def save(self, filename, content):
         self._desktop_origin()
         import webview

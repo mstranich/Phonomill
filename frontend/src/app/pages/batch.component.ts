@@ -15,9 +15,17 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
     <div class="page">
       <div class="row pad">
         <h1 class="fill">Batch queue</h1>
-        <button type="button" class="btn" (click)="addFiles()">Add files</button>
-        <button type="button" class="btn" (click)="addFolder()">Add folder</button>
+        @if (isDesktop) {
+          <button type="button" class="btn" (click)="addFiles()">Add files</button>
+          <button type="button" class="btn" (click)="addFolder()">Add folder</button>
+        }
       </div>
+
+      @if (!isDesktop) {
+        <section class="card pad readonly-banner" role="note">
+          <span>Read-only in the browser. Open the desktop app to add files or folders to the batch queue.</span>
+        </section>
+      }
 
       @if (batch.error()) {
         <section class="card pad alert row" role="alert">
@@ -209,11 +217,17 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
       width: 44px;
       text-align: right;
     }
+    .readonly-banner {
+      color: var(--graphite);
+      background: var(--tape-soft);
+      border-color: var(--tape);
+    }
   `,
 })
 export class BatchComponent implements OnInit {
   protected readonly batch = inject(BatchClient);
   protected readonly platform = inject(PLATFORM_ADAPTER);
+  protected readonly isDesktop = this.platform.target === 'desktop';
   private readonly session = inject(MediaSessionService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);

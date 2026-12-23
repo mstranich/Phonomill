@@ -1,11 +1,11 @@
 import { Routes } from '@angular/router';
 import { ApiComponent } from './pages/api.component';
 import { BatchComponent } from './pages/batch.component';
-import { ComingSoonComponent } from './pages/coming-soon.component';
 import { EditorComponent } from './pages/editor.component';
 import { HomeComponent } from './pages/home.component';
 import { OnlineComponent } from './pages/online.component';
 import { SettingsComponent } from './pages/settings.component';
+import { WatchFoldersComponent } from './pages/watch-folders.component';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'home' },
@@ -22,7 +22,7 @@ export const routes: Routes = [
   },
   {
     path: 'folders',
-    component: ComingSoonComponent,
+    component: WatchFoldersComponent,
     data: {
       title: 'Watch folders',
       description: 'Automatic rules per folder feeding the Batch queue.',

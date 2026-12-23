@@ -1,5 +1,5 @@
 ---
-status: planned
+status: complete
 created: 2026-12-16
 priority: medium
 depends_on:
@@ -14,7 +14,7 @@ Configure per-folder policies in the Watch folders area. Jobs enter the [Batch q
 
 ## Acceptance criteria
 
-- [ ] Select extensions, recursion, profiles, formats and output locations. Distinguish new files from existing files.
-- [ ] Wait for synchronization to finish. Test partial writes, cloud-only files, renames and restarts without duplicating output.
+- [x] Select extensions, recursion, profiles, formats and output locations. Distinguish new files from existing files.
+- [x] Wait for synchronization to finish. Test partial writes, cloud-only files, renames and restarts without duplicating output.
 
 [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)

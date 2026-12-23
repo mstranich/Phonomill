@@ -22,6 +22,7 @@ interface NativeBridge {
   release(ref: string): Promise<unknown>;
   add_to_batch(): Promise<BatchAdded[] | null>;
   add_folder_to_batch(): Promise<BatchAdded[] | null>;
+  pick_watch_folder(): Promise<string | null>;
 }
 
 type BridgeWindow = Window & { pywebview?: { api?: NativeBridge } };
@@ -92,6 +93,16 @@ export class DesktopPlatformAdapter implements PlatformAdapter {
       return await bridge.add_folder_to_batch();
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : 'Could not add a folder to the batch.');
+    }
+  }
+
+  async pickWatchFolder(): Promise<string | null> {
+    const bridge = await this.resolveBridge();
+    if (!bridge) return null;
+    try {
+      return await bridge.pick_watch_folder();
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : 'Could not pick a folder to watch.');
     }
   }
 

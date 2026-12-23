@@ -55,7 +55,14 @@ def bridge_for(window):
 
 def test_public_attributes():
     public = {name for name in vars(desktop.Bridge) if not name.startswith("_")}
-    assert public == {"open_media", "save", "release", "add_to_batch", "add_folder_to_batch"}
+    assert public == {
+        "open_media",
+        "save",
+        "release",
+        "add_to_batch",
+        "add_folder_to_batch",
+        "pick_watch_folder",
+    }
 
 
 def test_open_media(clip):

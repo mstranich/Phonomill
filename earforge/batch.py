@@ -394,7 +394,11 @@ class Queue:
                     return None
                 selected = {"model": key}
             job["options"] = dict(selected)
-        return {**job["options"], "language": None, "mode": "verbatim", "timestamps": True}
+        opts = dict(job["options"])
+        opts.setdefault("language", None)
+        opts.setdefault("mode", "verbatim")
+        opts.setdefault("timestamps", True)
+        return opts
 
     def _left(self, job):
         """True when the job was paused, cancelled, removed or requeued meanwhile."""
@@ -427,20 +431,33 @@ class Queue:
         except OSError:
             pass
 
-    def _outputs_present(self, media: Path) -> bool:
-        """True when usable output already sits beside the media."""
+    def _output_paths(self, media: Path, job: dict | None = None):
+        """Return (project_path, srt_path) for a job. Both sit beside the media
+        file by default."""
         from . import projects
 
-        path = projects.project_path(media)
-        if path.is_file():
+        out_dir = (job or {}).get("output_dir")
+        if out_dir:
+            base = Path(out_dir)
+            return base / (media.stem + ".earforge.json"), base / (media.stem + ".srt")
+        return projects.project_path(media), media.with_name(media.stem + ".srt")
+
+    def _outputs_present(self, media: Path, job: dict | None = None) -> bool:
+        """True when usable output already exists for the job."""
+        from . import projects
+
+        formats = set((job or {}).get("formats") or ("srt", "project"))
+        path, srt = self._output_paths(media, job)
+        if "project" in formats and path.is_file():
             try:
                 doc = projects.load(path)
             except projects.ProjectError:
                 return True  # unreadable or newer schema: not ours to overwrite
             if doc.get("complete") or doc.get("words"):
                 return True
-        srt = media.with_name(media.stem + ".srt")
-        return srt.is_file() and self._srt_hashes.get(str(srt)) != _sha256(srt)
+        if "srt" in formats:
+            return srt.is_file() and self._srt_hashes.get(str(srt)) != _sha256(srt)
+        return False
 
     def _run(self, job):
         from . import projects
@@ -460,7 +477,7 @@ class Queue:
             "identity": catalog.IDENTITY.get(opts["model"], {}).get("id"),
             "language": "auto",
         }
-        if not job.get("force") and self._outputs_present(media):
+        if not job.get("force") and self._outputs_present(media, job):
             self._terminal(job["id"], "done", note="output skipped", skip=True)
             self._delete_checkpoint(job["id"])
             return
@@ -516,12 +533,13 @@ class Queue:
             self._leave(job, words, blocks, meta)
             return
         force = job.get("force")
+        formats = set(job.get("formats") or ("srt", "project"))
+        path, srt = self._output_paths(media, job)
         with self._plock:
-            skip = not force and self._outputs_present(media)
+            skip = not force and self._outputs_present(media, job)
             if not skip:
-                path = projects.project_path(media)
                 existing = None
-                if path.is_file():
+                if "project" in formats and path.is_file():
                     try:
                         existing = projects.load(path)
                     except projects.ProjectError:
@@ -545,21 +563,34 @@ class Queue:
                     media,
                     (existing or {}).get("revision", 0) + 1,
                 )
-                self._write_srt(media, doc)
-                projects.save(path, doc)
+                if "srt" in formats:
+                    self._write_srt(media, doc, srt_path=srt)
+                if "project" in formats:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    projects.save(path, doc)
         if skip:
             self._terminal(job["id"], "done", note="output skipped", skip=True)
         else:
             self._terminal(job["id"], "done")
         self._delete_checkpoint(job["id"])
 
-    def _write_srt(self, media: Path, doc: dict):
-        srt = media.with_name(media.stem + ".srt")
+    def _write_srt(self, media: Path, doc: dict, srt_path: Path | None = None):
+        srt = srt_path or media.with_name(media.stem + ".srt")
         _atomic(srt, cues_to_srt(doc.get("cues", [])))
         self._srt_hashes[str(srt)] = _sha256(srt)
 
     def add(self, paths):
+        return self.add_with_policy(paths)
+
+    def add_with_policy(self, paths, *, formats=None, output_dir=None, options=None):
         jobs = self._new_jobs(paths)
+        for job in jobs:
+            if formats:
+                job["formats"] = list(formats)
+            if output_dir:
+                job["output_dir"] = str(output_dir)
+            if options:
+                job["options"] = dict(options)
         with self._cond:
             self._jobs += jobs
             self._save()

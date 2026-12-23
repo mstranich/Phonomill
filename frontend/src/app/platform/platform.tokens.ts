@@ -44,6 +44,7 @@ export interface PlatformAdapter {
   save(request: SaveRequest): Promise<boolean>;
   addToBatch?(): Promise<BatchAdded[] | null>;
   addFolderToBatch?(): Promise<BatchAdded[] | null>;
+  pickWatchFolder?(): Promise<string | null>;
 }
 
 export const PLATFORM_ADAPTER = new InjectionToken<PlatformAdapter>('PLATFORM_ADAPTER');
