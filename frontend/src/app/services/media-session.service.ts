@@ -5,7 +5,13 @@ import { ByteSource, HttpMediaSource, MediaSource } from '../utils/byte-source';
 import { formatSrt } from '../utils/cues';
 import { EditableCue, cueText, derivedCues, validCueEdits } from '../utils/subtitles';
 import { EngineClient } from './engine-client.service';
-import { ProjectCue, ProjectDoc, ProjectModel, ProjectSync } from './project-sync.service';
+import {
+  ProjectCue,
+  ProjectDoc,
+  ProjectModel,
+  ProjectStore,
+  ProjectSync,
+} from './project-sync.service';
 import { blockModelKeys, packModels, unpackModel } from '../utils/provenance';
 import { LiveRecordingStore } from './live-recording-store.service';
 
@@ -212,6 +218,17 @@ export class MediaSessionService {
     const url = URL.createObjectURL(file);
     const video = file.type.startsWith('video/') || /\.(mp4|webm|mkv|mov|m4v)$/i.test(file.name);
     this.openDocument(file, url, video);
+  }
+
+  openFolderFile(file: File, id: string, store: ProjectStore): void {
+    const url = URL.createObjectURL(file);
+    const video = file.type.startsWith('video/') || /\.(mp4|webm|mkv|mov|m4v)$/i.test(file.name);
+    this.openDocument(file, url, video);
+    const docId = this.documentId();
+    void this.projects.beginStore(id, store).then((doc) => {
+      if (docId !== this.documentId()) return;
+      if (doc) this.applyProject(doc);
+    });
   }
 
   openReference(media: ReferenceMedia): void {

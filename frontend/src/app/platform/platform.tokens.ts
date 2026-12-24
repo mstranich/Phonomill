@@ -1,4 +1,5 @@
 import { InjectionToken } from '@angular/core';
+import { ProjectStore } from '../services/project-sync.service';
 
 export type PlatformTarget = 'browser' | 'desktop';
 
@@ -8,6 +9,13 @@ export type OpenedMedia =
       name: string;
       file: File;
       objectUrl?: string;
+    }
+  | {
+      source: 'folder-file';
+      name: string;
+      id: string;
+      file: File;
+      store: ProjectStore;
     }
   | {
       source: 'reference';

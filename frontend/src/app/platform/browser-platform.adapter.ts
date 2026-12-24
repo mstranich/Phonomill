@@ -1,11 +1,35 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import { FsDirectoryHandle, FsFileHandle, LocalFolderService } from '../services/local-folder.service';
 import { CaptureCapabilities, OpenedMedia, PlatformAdapter, SaveRequest } from './platform.tokens';
+
+type SavePickerWindow = Window & {
+  showSaveFilePicker?: (options?: {
+    suggestedName?: string;
+    startIn?: FsDirectoryHandle | FsFileHandle;
+  }) => Promise<FsFileHandle>;
+};
+
+function tryInjectLocalFolders(): LocalFolderService | null {
+  try {
+    return inject(LocalFolderService, { optional: true });
+  } catch {
+    return null;
+  }
+}
 
 @Injectable()
 export class BrowserPlatformAdapter implements PlatformAdapter {
   readonly target = 'browser' as const;
+  private readonly localFolders = tryInjectLocalFolders();
 
   openMedia(accept = 'audio/*,video/*'): Promise<OpenedMedia | null> {
+    if (this.localFolders?.supported()) {
+      return this.localFolders.pickMedia(accept);
+    }
+    return this.openSingleFile(accept);
+  }
+
+  openSingleFile(accept = 'audio/*,video/*'): Promise<OpenedMedia | null> {
     return new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
@@ -37,6 +61,29 @@ export class BrowserPlatformAdapter implements PlatformAdapter {
   }
 
   async save(request: SaveRequest): Promise<boolean> {
+    const savePicker =
+      typeof window !== 'undefined' && window.isSecureContext
+        ? (window as SavePickerWindow).showSaveFilePicker
+        : undefined;
+    if (typeof savePicker === 'function') {
+      try {
+        const startIn = this.localFolders?.activeDirectory() ?? undefined;
+        const handle = await savePicker({ suggestedName: request.filename, startIn });
+        const writable = await handle.createWritable();
+        await writable.write(request.content);
+        await writable.close();
+        return true;
+      } catch (err) {
+        if (
+          typeof err === 'object' &&
+          err !== null &&
+          (err as { name?: string }).name === 'AbortError'
+        ) {
+          return false;
+        }
+        throw err;
+      }
+    }
     const blob = new Blob([request.content], { type: request.mimeType });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

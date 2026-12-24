@@ -289,7 +289,7 @@ export class HomeComponent implements OnInit {
     if (!(await this.prepareDocumentSwitch())) {
       if (media.source === 'file') {
         if (media.objectUrl) URL.revokeObjectURL(media.objectUrl);
-      } else {
+      } else if (media.source === 'reference') {
         media.release();
       }
       return;
@@ -298,6 +298,8 @@ export class HomeComponent implements OnInit {
     if (media.source === 'file') {
       this.session.openLocalFile(media.file);
       if (media.objectUrl) URL.revokeObjectURL(media.objectUrl);
+    } else if (media.source === 'folder-file') {
+      this.session.openFolderFile(media.file, media.id, media.store);
     } else {
       this.session.openReference(media);
     }

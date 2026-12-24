@@ -1,5 +1,6 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { FolderPickerDialogComponent } from './components/folder-picker-dialog.component';
 import { ModelDialogComponent } from './components/model-dialog.component';
 import { StatusBarComponent } from './components/status-bar.component';
 import { EngineClient } from './services/engine-client.service';
@@ -7,7 +8,14 @@ import { MediaSessionService } from './services/media-session.service';
 import { SpeechSessionService } from './services/speech-session.service';
 
 @Component({
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, StatusBarComponent, ModelDialogComponent],
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    StatusBarComponent,
+    ModelDialogComponent,
+    FolderPickerDialogComponent,
+  ],
   selector: 'app-root',
   styleUrl: './app.css',
   templateUrl: './app.html',

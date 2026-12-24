@@ -51,6 +51,16 @@ export interface ProjectDoc {
   revision: number;
 }
 
+export type ProjectSaveResult =
+  | { status: 'ok'; doc: ProjectDoc }
+  | { status: 'conflict' }
+  | { status: 'error'; message?: string };
+
+export interface ProjectStore {
+  load(): Promise<ProjectDoc | null>;
+  save(doc: ProjectDoc, revision: number): Promise<ProjectSaveResult>;
+}
+
 const SAVE_DELAY_MS = 800;
 
 /** Content identity of a project, ignoring server-owned revision/savedAt. */
@@ -76,6 +86,34 @@ async function getProject(ref: string): Promise<ProjectDoc | null> {
   return (await res.json()) as ProjectDoc;
 }
 
+class HttpProjectStore implements ProjectStore {
+  constructor(private readonly ref: string) {}
+
+  load(): Promise<ProjectDoc | null> {
+    return getProject(this.ref);
+  }
+
+  async save(doc: ProjectDoc, revision: number): Promise<ProjectSaveResult> {
+    let res: Response;
+    try {
+      res = await fetch(`/api/media/${encodeURIComponent(this.ref)}/project`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Earforge': '1' },
+        body: JSON.stringify({ ...doc, revision }),
+      });
+    } catch {
+      return { status: 'error' };
+    }
+    if (res.status === 409) {
+      return { status: 'conflict' };
+    }
+    if (!res.ok) {
+      return { status: 'error' };
+    }
+    return { status: 'ok', doc: (await res.json()) as ProjectDoc };
+  }
+}
+
 /**
  * Per-document sync state. One instance is owned by an opened reference; an old
  * session never touches a newer one because all state lives here, not on the
@@ -93,18 +131,27 @@ export class ProjectSession {
   private drainPromise: Promise<void> | null = null;
   private loaded = false;
   private loadFailed = false;
+  private readonly store: ProjectStore;
 
   constructor(
     readonly ref: string,
+    storeOrRelease?: ProjectStore | (() => void),
     private readonly release?: () => void,
-  ) {}
+  ) {
+    if (typeof storeOrRelease === 'function' || storeOrRelease === undefined) {
+      this.store = new HttpProjectStore(ref);
+      this.release = storeOrRelease;
+    } else {
+      this.store = storeOrRelease;
+    }
+  }
 
   /** Fetch the stored project and adopt its revision. */
   async load(): Promise<ProjectDoc | null> {
     this.loading.set(true);
     this.status.set('saving');
     try {
-      const doc = await getProject(this.ref);
+      const doc = await this.store.load();
       this.revision = doc?.revision ?? 0;
       this.loaded = !!doc;
       this.loadFailed = false;
@@ -155,7 +202,7 @@ export class ProjectSession {
 
   async reload(): Promise<ProjectDoc | null> {
     try {
-      const doc = await getProject(this.ref);
+      const doc = await this.store.load();
       if (!doc) return null;
       this.revision = doc.revision;
       this.loaded = true;
@@ -173,7 +220,7 @@ export class ProjectSession {
     const doc = this.pending;
     if (!doc) return false;
     try {
-      const latest = await getProject(this.ref);
+      const latest = await this.store.load();
       if (!latest) return false;
       this.revision = latest.revision;
       return await this.put(doc);
@@ -209,28 +256,17 @@ export class ProjectSession {
       this.status.set('saved');
       return true;
     }
-    let res: Response;
-    try {
-      res = await fetch(`/api/media/${encodeURIComponent(this.ref)}/project`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-Earforge': '1' },
-        body: JSON.stringify({ ...doc, revision: this.revision }),
-      });
-    } catch {
-      this.status.set('error');
-      return false;
-    }
-    if (res.status === 409) {
+    const result = await this.store.save(doc, this.revision);
+    if (result.status === 'conflict') {
       this.status.set('conflict');
       return false;
     }
-    if (!res.ok) {
+    if (result.status === 'error') {
       this.status.set('error');
       return false;
     }
-    const stored = (await res.json()) as ProjectDoc;
-    this.revision = stored.revision;
-    this.savedKey = contentKey(stored);
+    this.revision = result.doc.revision;
+    this.savedKey = contentKey(result.doc);
     this.status.set('saved');
     return true;
   }
@@ -261,7 +297,13 @@ export class ProjectSync {
       this.session.set(null);
       return Promise.resolve(null);
     }
-    const next = new ProjectSession(ref, release);
+    const next = new ProjectSession(ref, new HttpProjectStore(ref), release);
+    this.session.set(next);
+    return next.load();
+  }
+
+  beginStore(id: string, store: ProjectStore, release?: () => void): Promise<ProjectDoc | null> {
+    const next = new ProjectSession(id, store, release);
     this.session.set(next);
     return next.load();
   }
