@@ -174,13 +174,26 @@ def derive_cues(words: list) -> list:
     return cues
 
 
-def cues_to_srt(cues: list) -> str:
+def cues_to_srt(
+    cues: list,
+    speakers: list[str] | None = None,
+    include_speakers: bool = False,
+) -> str:
     blocks = []
     for n, cue in enumerate(cues, 1):
         start, end = cue["start"], cue["end"]
+        lines = list(cue["lines"])
+        if include_speakers and lines:
+            spk_idx = int(cue.get("speaker", 0) or 0)
+            name = (
+                speakers[spk_idx]
+                if speakers and 0 <= spk_idx < len(speakers)
+                else f"Speaker {spk_idx + 1}"
+            )
+            lines[0] = f"{name}: {lines[0]}"
         blocks.append(
             f"{n}\n{transcriptions.timestamp(int(start * 1000))} --> "
-            f"{transcriptions.timestamp(int(end * 1000))}\n" + "\n".join(cue["lines"]) + "\n"
+            f"{transcriptions.timestamp(int(end * 1000))}\n" + "\n".join(lines) + "\n"
         )
     return "\n".join(blocks)
 

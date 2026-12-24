@@ -128,12 +128,23 @@ export function formatSrtTime(seconds: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
 }
 
-export function formatSrt(cues: readonly SubtitleCue[]): string {
+export interface FormatSrtOptions {
+  includeSpeakers?: boolean;
+  speakerNames?: readonly string[];
+}
+
+export function formatSrt(
+  cues: readonly SubtitleCue[],
+  options: FormatSrtOptions = {},
+): string {
+  const { includeSpeakers = false, speakerNames } = options;
   return cues
-    .map(
-      (cue, i) =>
-        `${i + 1}\n${formatSrtTime(cue.start)} --> ${formatSrtTime(cue.end)}\n${cue.text}`,
-    )
+    .map((cue, i) => {
+      const label = includeSpeakers
+        ? `${speakerNames?.[cue.speaker] ?? `Speaker ${cue.speaker + 1}`}: `
+        : '';
+      return `${i + 1}\n${formatSrtTime(cue.start)} --> ${formatSrtTime(cue.end)}\n${label}${cue.text}`;
+    })
     .join('\n\n');
 }
 

@@ -2,6 +2,7 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { Subject } from 'rxjs';
 import { ReferenceMedia } from '../platform/platform.tokens';
 import { ByteSource, HttpMediaSource, MediaSource } from '../utils/byte-source';
+import { decodeAudio } from '../utils/decode';
 import { formatSrt } from '../utils/cues';
 import { EditableCue, cueText, derivedCues, validCueEdits } from '../utils/subtitles';
 import { EngineClient } from './engine-client.service';
@@ -13,6 +14,7 @@ import {
   ProjectSync,
 } from './project-sync.service';
 import { blockModelKeys, packModels, unpackModel } from '../utils/provenance';
+import { Diarizer, DEFAULT_JOIN_THRESHOLD } from './language-client.service';
 import { LiveRecordingStore } from './live-recording-store.service';
 
 export type VideoMode = 'inline' | 'pip' | 'hidden';
@@ -27,6 +29,10 @@ export interface TranscriptWord {
   speaker: number;
   /** Identity id of the speech model that produced the word. */
   model?: string;
+  /** True when the speaker was inherited from a neighboring phrase rather than embedded. */
+  inherited?: boolean;
+  /** True when the user manually assigned or merged this word's speaker. */
+  manualSpeaker?: boolean;
 }
 
 export interface CompletedBlock {
@@ -121,6 +127,14 @@ export class MediaSessionService {
   readonly language = signal<string>('auto');
   readonly style = signal<'verbatim' | 'clean'>('verbatim');
   readonly speakersEnabled = signal<boolean>(true);
+  readonly diarizationThreshold = signal<number>(DEFAULT_JOIN_THRESHOLD);
+  readonly includeSpeakerLabelsInSrt = signal<boolean>(false);
+  readonly canRegroupSpeakers = signal<boolean>(false);
+  readonly lastSpeakerAction = signal<string | null>(null);
+  readonly canUndoSpeaker = signal<boolean>(false);
+  private activeDiarizer: Diarizer | null = null;
+  private speakerUndoStack: Array<{ words: TranscriptWord[]; speakers: string[]; label: string }> =
+    [];
   readonly pendingLiveDecision = signal<boolean>(false);
   readonly videoMode = signal<VideoMode>('inline');
 
@@ -300,6 +314,27 @@ export class MediaSessionService {
     if (!video) {
       this.attachAudioElement(url);
     }
+    const docId = this.documentId();
+    void this.decodeWaveform(source, docId);
+  }
+
+  private async decodeWaveform(source: MediaSource, docId: number): Promise<void> {
+    if (
+      typeof AudioContext === 'undefined' &&
+      typeof (globalThis as { webkitAudioContext?: unknown }).webkitAudioContext === 'undefined'
+    ) {
+      return;
+    }
+    try {
+      const pcm = await decodeAudio(source);
+      if (docId !== this.documentId()) return;
+      this.setWaveformFromPcm(pcm);
+      if (this.duration() <= 0) {
+        this.duration.set(pcm.length / 16000);
+      }
+    } catch {
+      // ignore decode errors here; transcription reports unsupported media
+    }
   }
 
   openSavedDocument(
@@ -426,6 +461,72 @@ export class MediaSessionService {
     this.completedBlocks.set([]);
     this.knownModels.set({});
     this.projectModel.set(null);
+    this.setDiarizer(null);
+    this.speakerUndoStack = [];
+    this.lastSpeakerAction.set(null);
+    this.canUndoSpeaker.set(false);
+  }
+
+  private pushSpeakerUndo(label: string): void {
+    this.speakerUndoStack.push({
+      words: this.words().map((w) => ({ ...w })),
+      speakers: [...this.speakers()],
+      label,
+    });
+    if (this.speakerUndoStack.length > 20) {
+      this.speakerUndoStack.shift();
+    }
+    this.lastSpeakerAction.set(label);
+    this.canUndoSpeaker.set(true);
+  }
+
+  undoSpeakerAction(): boolean {
+    const snap = this.speakerUndoStack.pop();
+    if (!snap) return false;
+    this.words.set(snap.words);
+    this.speakers.set(snap.speakers);
+    this.syncCueSpeakers();
+    this.canUndoSpeaker.set(this.speakerUndoStack.length > 0);
+    this.lastSpeakerAction.set(
+      this.speakerUndoStack.length > 0
+        ? this.speakerUndoStack[this.speakerUndoStack.length - 1].label
+        : null,
+    );
+    const key = this.activeKey();
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
+    }
+    return true;
+  }
+
+  setDiarizer(diarizer: Diarizer | null): void {
+    this.activeDiarizer = diarizer;
+    this.canRegroupSpeakers.set(diarizer !== null);
+  }
+
+  regroupSpeakers(threshold: number): void {
+    const clamped = Math.max(0.15, Math.min(0.85, Number(threshold) || DEFAULT_JOIN_THRESHOLD));
+    this.diarizationThreshold.set(clamped);
+    const diarizer = this.activeDiarizer;
+    if (!diarizer) return;
+    this.pushSpeakerUndo(`Regrouped speakers (${clamped.toFixed(2)})`);
+    const nextWords = this.words().map((w) => ({ ...w }));
+    diarizer.regroup(nextWords, clamped);
+    this.words.set(nextWords);
+    const needed = Math.max(
+      1,
+      diarizer.speakerCount(),
+      ...nextWords.map((w) => w.speaker + 1),
+    );
+    this.ensureSpeakerCount(needed);
+    if (this.speakers().length > needed) {
+      this.speakers.update((list) => list.slice(0, needed));
+    }
+    this.syncCueSpeakers();
+    const key = this.activeKey();
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
+    }
   }
 
   insertBlockWords(
@@ -585,10 +686,15 @@ export class MediaSessionService {
   }
 
   assignWordRangeSpeaker(startId: number, endId: number, speakerIndex: number): void {
+    this.pushSpeakerUndo(`Assigned selection to ${this.speakerName(speakerIndex)}`);
     const lo = Math.min(startId, endId);
     const hi = Math.max(startId, endId);
     this.words.update((list) =>
-      list.map((w) => (w.id >= lo && w.id <= hi ? { ...w, speaker: speakerIndex } : w)),
+      list.map((w) =>
+        w.id >= lo && w.id <= hi
+          ? { ...w, speaker: speakerIndex, manualSpeaker: true, inherited: false }
+          : w,
+      ),
     );
     this.syncCueSpeakers();
     const key = this.activeKey();
@@ -606,9 +712,81 @@ export class MediaSessionService {
     });
   }
 
+  mergeSpeakers(fromIndex: number, toIndex: number): void {
+    const list = this.speakers();
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= list.length ||
+      toIndex >= list.length
+    ) {
+      return;
+    }
+    const targetAfterRemoval = toIndex > fromIndex ? toIndex - 1 : toIndex;
+    this.pushSpeakerUndo(`Merged ${list[fromIndex]} into ${list[toIndex]}`);
+    this.words.update((words) =>
+      words.map((w) => {
+        if (w.speaker === fromIndex) {
+          return { ...w, speaker: targetAfterRemoval, manualSpeaker: true, inherited: false };
+        }
+        if (w.speaker > fromIndex) {
+          return { ...w, speaker: w.speaker - 1 };
+        }
+        return w;
+      }),
+    );
+    this.speakers.update((cur) => cur.filter((_, i) => i !== fromIndex));
+    this.syncCueSpeakers();
+    const key = this.activeKey();
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
+    }
+  }
+
+  mergeMultipleSpeakers(sourceIndices: readonly number[], targetIndex: number): void {
+    const list = this.speakers();
+    if (targetIndex < 0 || targetIndex >= list.length) return;
+    const sources = new Set(
+      sourceIndices.filter((i) => i !== targetIndex && i >= 0 && i < list.length),
+    );
+    if (sources.size === 0) return;
+    this.pushSpeakerUndo(`Merged ${sources.size + 1} speakers into ${list[targetIndex]}`);
+    const remap = new Map<number, number>();
+    let nextIdx = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (sources.has(i)) continue;
+      remap.set(i, nextIdx++);
+    }
+    const targetAfter = remap.get(targetIndex) ?? 0;
+    this.words.update((words) =>
+      words.map((w) => {
+        if (sources.has(w.speaker)) {
+          return { ...w, speaker: targetAfter, manualSpeaker: true, inherited: false };
+        }
+        const mapped = remap.get(w.speaker);
+        return mapped !== undefined && mapped !== w.speaker ? { ...w, speaker: mapped } : w;
+      }),
+    );
+    this.speakers.update((cur) => cur.filter((_, i) => !sources.has(i)));
+    this.syncCueSpeakers();
+    const key = this.activeKey();
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
+    }
+  }
+
   renameSpeaker(index: number, name: string): void {
     const trimmed = name.trim();
     if (!trimmed) return;
+    const existing = this.speakers().findIndex(
+      (item, i) => i !== index && item.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (existing >= 0) {
+      this.mergeSpeakers(index, existing);
+      return;
+    }
+    this.pushSpeakerUndo(`Renamed ${this.speakerName(index)} to ${trimmed}`);
     this.speakers.update((list) => list.map((item, i) => (i === index ? trimmed : item)));
     const key = this.activeKey();
     if (key && this.mode() !== 'file') {
@@ -617,9 +795,12 @@ export class MediaSessionService {
   }
 
   reassignTurnSpeaker(turn: TranscriptTurn, speakerIndex: number): void {
+    this.pushSpeakerUndo(`Moved clip to ${this.speakerName(speakerIndex)}`);
     const ids = new Set(turn.words.map((w) => w.id));
     this.words.update((list) =>
-      list.map((w) => (ids.has(w.id) ? { ...w, speaker: speakerIndex } : w)),
+      list.map((w) =>
+        ids.has(w.id) ? { ...w, speaker: speakerIndex, manualSpeaker: true, inherited: false } : w,
+      ),
     );
     this.syncCueSpeakers();
     const key = this.activeKey();
@@ -632,8 +813,11 @@ export class MediaSessionService {
     return this.speakers()[index] ?? `Speaker ${index + 1}`;
   }
 
-  buildSrt(): string {
-    return formatSrt(this.cues());
+  buildSrt(includeSpeakers = this.includeSpeakerLabelsInSrt()): string {
+    return formatSrt(this.cues(), {
+      includeSpeakers,
+      speakerNames: this.speakers(),
+    });
   }
 
   buildJson(): string {
@@ -646,7 +830,13 @@ export class MediaSessionService {
           start: t.start,
           end: t.end,
           text: t.words.map((w) => w.text).join(' '),
-          words: t.words.map((w) => ({ text: w.text, start: w.start, end: w.end })),
+          words: t.words.map((w) => ({
+            text: w.text,
+            start: w.start,
+            end: w.end,
+            speaker: w.speaker,
+            ...(w.inherited ? { inherited: true } : {}),
+          })),
         })),
       },
       null,

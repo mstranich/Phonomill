@@ -463,3 +463,19 @@ def test_live_session_holds_the_queue_between_blocks(env):
     finally:
         batch.live.exit()
     wait_status(queue, job_id, "done")
+
+
+def test_cues_to_srt_optional_speaker_labels():
+    cues = [
+        {"start": 0.0, "end": 1.0, "lines": ["Hello"], "speaker": 0},
+        {"start": 1.2, "end": 2.0, "lines": ["Hi"], "speaker": 1},
+    ]
+    unlabeled = batch.cues_to_srt(cues, speakers=["Alice", "Bob"], include_speakers=False)
+    assert "Alice:" not in unlabeled
+    assert "Bob:" not in unlabeled
+    assert "Hello" in unlabeled
+    assert "Hi" in unlabeled
+
+    labeled = batch.cues_to_srt(cues, speakers=["Alice", "Bob"], include_speakers=True)
+    assert "Alice: Hello" in labeled
+    assert "Bob: Hi" in labeled

@@ -208,8 +208,12 @@ export class SpeechSessionService {
       let accAlign = 0;
       let accTokens = 0;
       const diarizer = this.canDiarize()
-        ? new Diarizer((slice) => this.langClient.embedVoice(slice))
+        ? new Diarizer(
+            (slice) => this.langClient.embedVoice(slice),
+            this.session.diarizationThreshold(),
+          )
         : null;
+      this.session.setDiarizer(diarizer);
 
       const allChunks = splitAudio(pcm, TARGET_RATE);
       const doneBlocks = resume ? this.session.completedBlocks() : [];
@@ -290,6 +294,9 @@ export class SpeechSessionService {
         this.cleanupSocket();
         this.tentativeText.set('');
         this.state.set('idle');
+        if (this.cancelled || this.session.isPartial()) {
+          this.engine.rightNotice.set('');
+        }
       }
     }
   }
@@ -314,8 +321,12 @@ export class SpeechSessionService {
     this.livePcmChunks = [];
     this.liveSamplesCount = 0;
     this.liveDiarizer = this.canDiarize()
-      ? new Diarizer((slice) => this.langClient.embedVoice(slice))
+      ? new Diarizer(
+          (slice) => this.langClient.embedVoice(slice),
+          this.session.diarizationThreshold(),
+        )
       : null;
+    this.session.setDiarizer(this.liveDiarizer);
     this.error.set(null);
     this.tentativeText.set('');
     this.elapsedSeconds.set(0);

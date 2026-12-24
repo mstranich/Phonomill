@@ -15,6 +15,13 @@ describe('cues utils', () => {
     expect(cues[cues.length - 1].speaker).toBe(1);
     const srt = formatSrt(cues);
     expect(srt).toContain('00:00:00,000 --> 00:00:02,000');
+    expect(srt).not.toContain('Speaker 1:');
+    const labeled = formatSrt(cues, {
+      includeSpeakers: true,
+      speakerNames: ['Alice', 'Bob'],
+    });
+    expect(labeled).toContain('Alice: Hello world.');
+    expect(labeled).toContain('Bob: Other');
   });
 
   it('joins Chinese and Japanese words without spaces', () => {

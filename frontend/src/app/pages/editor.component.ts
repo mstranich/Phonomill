@@ -11,6 +11,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { CdkContextMenuTrigger, CdkMenu, CdkMenuItem } from '@angular/cdk/menu';
 import { Router, RouterLink } from '@angular/router';
 import { TapeComponent } from '../components/tape.component';
 import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
@@ -61,7 +62,7 @@ function validLimits(limits: CueLimits): boolean {
 @Component({
   selector: 'app-editor',
   standalone: true,
-  imports: [RouterLink, TapeComponent],
+  imports: [RouterLink, TapeComponent, CdkContextMenuTrigger, CdkMenu, CdkMenuItem],
   template: `
     @if (!session.hasActiveDocument()) {
       <section class="page first">
@@ -179,12 +180,34 @@ function validLimits(limits: CueLimits): boolean {
                     />
                     Separate speakers
                   </label>
+                  @if (session.speakersEnabled()) {
+                    <label class="threshold-field">
+                      Speaker sensitivity ({{ session.diarizationThreshold().toFixed(2) }})
+                      <input
+                        type="range"
+                        min="0.15"
+                        max="0.85"
+                        step="0.02"
+                        [value]="session.diarizationThreshold()"
+                        (input)="onDiarizationThresholdChange($event)"
+                      />
+                      <span class="threshold-scale" aria-hidden="true">
+                        <small>Fewer</small>
+                        <small>More</small>
+                      </span>
+                    </label>
+                  }
                 </div>
               }
             </span>
           } @else {
             <h1>{{ session.mediaName() }}</h1>
-            <small>{{ formatDurationMeta(session.duration()) }}</small>
+            <small>
+              {{ formatDurationMeta(session.duration()) }}
+              @if (session.isPartial() && session.words().length > 0) {
+                · {{ transcribedPercent() }}% transcribed
+              }
+            </small>
             @if (!session.pendingLiveDecision()) {
               <span class="fill"></span>
               @if (
@@ -200,8 +223,33 @@ function validLimits(limits: CueLimits): boolean {
                   class="btn primary"
                   [disabled]="projects.loading()"
                   (click)="resumeFile()"
+                  [title]="'Transcribe remaining blocks with ' + modelName(selectedModel())"
                 >
-                  Resume
+                  Transcribe missing
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="projects.loading()"
+                  (click)="retranscribeFromMenu()"
+                  [title]="'Replace all words using ' + modelName(selectedModel())"
+                >
+                  Retranscribe all
+                </button>
+              } @else if (
+                session.mode() === 'file' &&
+                session.file() &&
+                !speech.busy() &&
+                session.words().length > 0
+              ) {
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="projects.loading()"
+                  (click)="retranscribeFromMenu()"
+                  [title]="'Replace all words using ' + modelName(selectedModel())"
+                >
+                  Retranscribe all
                 </button>
               }
               @if (
@@ -271,36 +319,22 @@ function validLimits(limits: CueLimits): boolean {
                       />
                       Separate speakers
                     </label>
-                    @if (session.mode() === 'file' && session.file() && !speech.busy()) {
-                      @if (session.words().length === 0) {
-                        <button
-                          type="button"
-                          class="btn"
-                          [disabled]="projects.loading()"
-                          (click)="retranscribeFromMenu()"
-                        >
-                          Transcribe
-                        </button>
-                      } @else {
-                        <button
-                          type="button"
-                          class="btn"
-                          [disabled]="projects.loading()"
-                          (click)="retranscribeFromMenu()"
-                        >
-                          Retranscribe all with {{ modelName(selectedModel()) }}
-                        </button>
-                        @if (session.isPartial()) {
-                          <button
-                            type="button"
-                            class="btn"
-                            [disabled]="projects.loading()"
-                            (click)="resumeMissingFromMenu()"
-                          >
-                            Transcribe missing with {{ modelName(selectedModel()) }}
-                          </button>
-                        }
-                      }
+                    @if (session.speakersEnabled()) {
+                      <label class="threshold-field">
+                        Speaker sensitivity ({{ session.diarizationThreshold().toFixed(2) }})
+                        <input
+                          type="range"
+                          min="0.15"
+                          max="0.85"
+                          step="0.02"
+                          [value]="session.diarizationThreshold()"
+                          (input)="onDiarizationThresholdChange($event)"
+                        />
+                        <span class="threshold-scale" aria-hidden="true">
+                          <small>Fewer</small>
+                          <small>More</small>
+                        </span>
+                      </label>
                     }
                   </div>
                 }
@@ -329,26 +363,14 @@ function validLimits(limits: CueLimits): boolean {
           </section>
         }
 
-        @if (projects.status() !== 'off') {
-          <section class="card pad row">
-            <span class="quiet fill">
-              @switch (projects.status()) {
-                @case ('saving') {
-                  Saving project…
-                }
-                @case ('saved') {
-                  Project saved
-                }
-                @case ('error') {
-                  Project save failed
-                }
-                @case ('conflict') {
-                  Another client changed this project. Your edits are kept — reload to see theirs or
-                  overwrite to save yours.
-                }
-                @default {
-                  Saving project…
-                }
+        @if (projects.status() === 'conflict' || projects.status() === 'error') {
+          <section class="card pad row alert" role="alert">
+            <span class="err fill">
+              @if (projects.status() === 'conflict') {
+                Another client changed this project. Your edits are kept — reload to see theirs or
+                overwrite to save yours.
+              } @else {
+                Project save failed
               }
             </span>
             @if (projects.status() === 'conflict') {
@@ -390,11 +412,8 @@ function validLimits(limits: CueLimits): boolean {
             <button type="button" class="btn primary" (click)="resumeWithStartedModel()">
               Continue with {{ modelName(choice.started) }}
             </button>
-            <button type="button" class="btn" (click)="resumeMissingWithSelected()">
-              Continue missing with {{ modelName(choice.selected) }}
-            </button>
             <button type="button" class="btn" (click)="retranscribeWithSelected()">
-              Retranscribe all with {{ modelName(choice.selected) }}
+              Start over with {{ modelName(choice.selected) }}
             </button>
             <button type="button" class="btn" (click)="modelChoice.set(null)">Cancel</button>
           </section>
@@ -669,8 +688,69 @@ function validLimits(limits: CueLimits): boolean {
               />
               Skip pauses
             </label>
-            @for (spk of session.speakers(); track $index; let si = $index) {
-              <span [class]="'chip s' + (si % 6)">{{ spk }}</span>
+            @for (spk of session.speakers().slice(0, 20); track $index; let si = $index) {
+              <button
+                type="button"
+                [class]="'chip chip-btn s' + (si % 6)"
+                [class.selected]="isSpeakerSelected(si)"
+                (click)="toggleSpeakerSelection(si)"
+                [cdkContextMenuTriggerFor]="speakerCtxMenu"
+                [cdkContextMenuTriggerData]="{ speakerIndex: si }"
+                title="Click to select for merge · Right-click for options"
+              >
+                {{ spk }}
+              </button>
+            }
+            @if (session.speakers().length > 20) {
+              <span class="menu-wrap">
+                <button
+                  type="button"
+                  class="btn"
+                  [attr.aria-expanded]="openMenu() === 'speakers'"
+                  (click)="toggleMenu('speakers', $event)"
+                >
+                  Speakers ({{ session.speakers().length }})
+                </button>
+                @if (openMenu() === 'speakers') {
+                  <div class="popover-menu speakers-pop" (click)="$event.stopPropagation()">
+                    @if (session.speakers().length > 20) {
+                      <small class="quiet">
+                        Many speakers detected — try lowering Speaker sensitivity in Options.
+                      </small>
+                    }
+                    @if (selectedSpeakers().length >= 2) {
+                      <div class="row">
+                        <small class="quiet fill">{{ selectedSpeakers().length }} selected</small>
+                        <button
+                          type="button"
+                          class="btn primary"
+                          (click)="mergeSelectedInto(selectedSpeakers()[0])"
+                        >
+                          Merge into {{ session.speakerName(selectedSpeakers()[0]) }}
+                        </button>
+                        <button type="button" class="btn" (click)="selectedSpeakers.set([])">
+                          Clear
+                        </button>
+                      </div>
+                    }
+                    <div class="speakers-grid">
+                      @for (spk of session.speakers(); track $index; let si = $index) {
+                        <button
+                          type="button"
+                          [class]="'chip chip-btn s' + (si % 6)"
+                          [class.selected]="isSpeakerSelected(si)"
+                          (click)="toggleSpeakerSelection(si)"
+                          [cdkContextMenuTriggerFor]="speakerCtxMenu"
+                          [cdkContextMenuTriggerData]="{ speakerIndex: si }"
+                          title="Click to select for merge · Right-click for options"
+                        >
+                          {{ spk }}
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
+              </span>
             }
           </div>
         }
@@ -766,10 +846,19 @@ function validLimits(limits: CueLimits): boolean {
                 [attr.aria-expanded]="openMenu() === 'export'"
                 (click)="toggleMenu('export', $event)"
               >
-                Export
+                {{ copied() ? 'Copied' : 'Export' }}
               </button>
               @if (openMenu() === 'export') {
                 <div class="popover-menu list" (click)="$event.stopPropagation()">
+                  <label class="check">
+                    <input
+                      type="checkbox"
+                      [checked]="session.includeSpeakerLabelsInSrt()"
+                      (change)="onIncludeSpeakersInSrtToggle($event)"
+                    />
+                    Include speaker labels in SRT
+                  </label>
+                  <hr class="menu-sep" />
                   <button
                     type="button"
                     class="btn"
@@ -831,21 +920,62 @@ function validLimits(limits: CueLimits): boolean {
             </div>
           }
 
+          @if (selectedSpeakers().length >= 2) {
+            <div class="tracks-bar">
+              <small class="quiet fill">
+                {{ selectedSpeakers().length }} speakers selected
+              </small>
+              <button
+                type="button"
+                class="btn primary"
+                (click)="mergeSelectedInto(selectedSpeakers()[0])"
+              >
+                Merge into {{ session.speakerName(selectedSpeakers()[0]) }}
+              </button>
+              @if (session.canUndoSpeaker()) {
+                <button type="button" class="btn" (click)="session.undoSpeakerAction()">
+                  Undo
+                </button>
+              }
+              <button type="button" class="btn" (click)="selectedSpeakers.set([])">Clear</button>
+            </div>
+          }
+
           <div class="vbody" role="tabpanel" tabindex="0">
             @switch (view()) {
               @case ('script') {
                 <div class="script">
                   @for (turn of session.turns(); track turn.id; let isLast = $last) {
                     <div>
-                      <button
-                        type="button"
-                        [class]="'chip chip-btn s' + (turn.speaker % 6)"
-                        [disabled]="projects.loading()"
-                        (click)="promptRenameSpeaker(turn.speaker)"
-                        title="Click to rename speaker"
-                      >
-                        {{ session.speakerName(turn.speaker) }}
-                      </button>
+                      @if (
+                        editingSpeakerIndex() === turn.speaker &&
+                        editingSpeakerTurnId() === turn.id
+                      ) {
+                        <input
+                          type="text"
+                          class="spk-rename-input"
+                          style="width: 140px; display: inline-block"
+                          [value]="editingSpeakerValue()"
+                          [attr.aria-label]="'Rename ' + session.speakerName(turn.speaker)"
+                          (input)="onRenameSpeakerInput($event)"
+                          (keydown)="onRenameSpeakerKeydown($event, turn.speaker)"
+                          (blur)="commitRenameSpeaker(turn.speaker)"
+                          autofocus
+                        />
+                      } @else {
+                        <button
+                          type="button"
+                          [class]="'chip chip-btn s' + (turn.speaker % 6)"
+                          [class.selected]="isSpeakerSelected(turn.speaker)"
+                          [disabled]="projects.loading()"
+                          (click)="onSpeakerBadgeClick(turn.speaker, $event, turn.id)"
+                          [cdkContextMenuTriggerFor]="speakerCtxMenu"
+                          [cdkContextMenuTriggerData]="{ speakerIndex: turn.speaker }"
+                          title="Click to rename · Ctrl+click to select · Right-click to merge"
+                        >
+                          {{ session.speakerName(turn.speaker) }}
+                        </button>
+                      }
                       {{ ' ' }}<small>{{ formatClock(turn.start) }}</small>
                       <p [attr.title]="wordsModelTitle(turn.words)">
                         @for (w of turn.words; track w.id) {
@@ -884,6 +1014,44 @@ function validLimits(limits: CueLimits): boolean {
               }
               @case ('timeline') {
                 @let win = timelineWindow();
+                <div class="tracks-bar">
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="editIndex() === null"
+                    (click)="splitCue()"
+                    title="Split at playhead (S)"
+                  >
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="!canMerge()"
+                    (click)="mergeCue()"
+                    title="Merge with next (M)"
+                  >
+                    Merge
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="!history.canUndo()"
+                    (click)="undoCue()"
+                    title="Undo (Ctrl+Z)"
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="!history.canRedo()"
+                    (click)="redoCue()"
+                    title="Redo (Ctrl+Y)"
+                  >
+                    Redo
+                  </button>
+                </div>
                 <div class="lanes">
                   <div class="scale">
                     @for (tk of windowTicks(win.from, win.to); track tk.time) {
@@ -1029,6 +1197,19 @@ function validLimits(limits: CueLimits): boolean {
               }
               @case ('tracks') {
                 @let twin = tracksWindow();
+                <div class="tracks-bar">
+                  <small class="quiet">
+                    Click to play · Shift+click or 1–9 to assign · Shift+↑/↓ to move lane · R to
+                    rename
+                  </small>
+                  @if (session.canUndoSpeaker()) {
+                    <span class="fill"></span>
+                    <small class="quiet">{{ session.lastSpeakerAction() }}</small>
+                    <button type="button" class="btn" (click)="session.undoSpeakerAction()">
+                      Undo
+                    </button>
+                  }
+                </div>
                 <div class="lanes">
                   <div class="scale">
                     @for (tk of windowTicks(twin.from, twin.to); track tk.time) {
@@ -1037,21 +1218,53 @@ function validLimits(limits: CueLimits): boolean {
                   </div>
                   @for (spk of session.speakers(); track $index; let si = $index) {
                     <div class="lane">
-                      <button
-                        type="button"
-                        [class]="'chip chip-btn s' + (si % 6)"
-                        [disabled]="projects.loading()"
-                        (click)="promptRenameSpeaker(si)"
-                        title="Click to rename speaker"
-                      >
-                        {{ spk }}
-                      </button>
-                      <div>
+                      <div class="lane-head">
+                        @if (editingSpeakerIndex() === si) {
+                          <input
+                            type="text"
+                            class="spk-rename-input"
+                            [value]="editingSpeakerValue()"
+                            [attr.aria-label]="'Rename ' + spk"
+                            (input)="onRenameSpeakerInput($event)"
+                            (keydown)="onRenameSpeakerKeydown($event, si)"
+                            (blur)="commitRenameSpeaker(si)"
+                            autofocus
+                          />
+                        } @else {
+                          <button
+                            type="button"
+                            [class]="'chip chip-btn s' + (si % 6)"
+                            [disabled]="projects.loading()"
+                            (click)="promptRenameSpeaker(si)"
+                            title="Click to rename speaker"
+                          >
+                            {{ spk }}
+                          </button>
+                        }
+                        @if (session.speakers().length > 1) {
+                          <select
+                            class="merge-select"
+                            [attr.aria-label]="'Merge ' + spk + ' into'"
+                            (change)="onMergeSpeakerSelect(si, $event)"
+                          >
+                            <option value="">Merge…</option>
+                            @for (other of session.speakers(); track $index; let oi = $index) {
+                              @if (oi !== si) {
+                                <option [value]="oi">{{ other }}</option>
+                              }
+                            }
+                          </select>
+                        }
+                      </div>
+                      <div class="lane-clips">
                         @for (turn of clipsForSpeaker(si); track turn.id) {
                           <button
                             type="button"
                             [class]="'clip s' + (si % 6)"
-                            [class.on]="activeCue()?.start === turn.start"
+                            [class.on]="
+                              selectedTrackClipId() === turn.id || activeCue()?.start === turn.start
+                            "
+                            [class.inherited]="isTurnInherited(turn)"
                             [style.left.%]="clipX(turn.start, twin)"
                             [style.width.%]="
                               Math.max(0.5, clipX(turn.end, twin) - clipX(turn.start, twin) - 0.2)
@@ -1059,6 +1272,7 @@ function validLimits(limits: CueLimits): boolean {
                             (click)="onClipClick(turn, $event)"
                             [attr.aria-label]="
                               spk +
+                              (isTurnInherited(turn) ? ', inherited speaker' : '') +
                               ', ' +
                               formatClock(turn.start) +
                               ' to ' +
@@ -1102,6 +1316,35 @@ function validLimits(limits: CueLimits): boolean {
         </section>
       </div>
     }
+    <ng-template #speakerCtxMenu let-speakerIndex="speakerIndex">
+      <div class="cdk-speaker-menu" cdkMenu>
+        <button
+          type="button"
+          cdkMenuItem
+          (cdkMenuItemTriggered)="promptRenameSpeaker(speakerIndex, null)"
+        >
+          Rename {{ session.speakerName(speakerIndex) }}
+        </button>
+        @if (mergeSelectionTargets(speakerIndex).length >= 2) {
+          <button
+            type="button"
+            cdkMenuItem
+            class="primary"
+            (cdkMenuItemTriggered)="mergeSelectedInto(speakerIndex)"
+          >
+            Merge {{ mergeSelectionTargets(speakerIndex).length }} selected into
+            {{ session.speakerName(speakerIndex) }}
+          </button>
+        }
+        <button
+          type="button"
+          cdkMenuItem
+          (cdkMenuItemTriggered)="toggleSpeakerSelection(speakerIndex)"
+        >
+          {{ isSpeakerSelected(speakerIndex) ? 'Deselect' : 'Select for merge' }}
+        </button>
+      </div>
+    </ng-template>
   `,
   styles: `
     :host {
@@ -1280,14 +1523,88 @@ function validLimits(limits: CueLimits): boolean {
       border-top: 1px solid var(--rule);
       align-items: center;
     }
-    .lane > .chip {
-      justify-self: start;
-      margin-left: 14px;
+    .lane-head {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 8px 10px 8px 14px;
+      min-width: 0;
     }
-    .lane > div {
+    .lane-clips {
       position: relative;
       overflow: hidden;
       height: 80px;
+    }
+    .merge-select {
+      max-width: 100%;
+      font-size: 12px;
+      padding: 2px 6px;
+      min-height: 26px;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--card);
+      color: var(--graphite);
+    }
+    .spk-rename-input {
+      max-width: 100%;
+      width: 100%;
+      font-size: 12px;
+      padding: 2px 6px;
+      min-height: 26px;
+      border: 1px solid var(--tape);
+      border-radius: 6px;
+      background: var(--card);
+      color: var(--ink);
+    }
+    .tracks-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--rule);
+    }
+    .menu-sep {
+      border: 0;
+      border-top: 1px solid var(--rule);
+      margin: 4px 0;
+    }
+    .speakers-pop {
+      max-height: 280px;
+      overflow-y: auto;
+      min-width: 240px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .speakers-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip.selected {
+      outline: 2px solid var(--tape);
+      background: var(--tape-soft);
+    }
+    .threshold-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+    }
+    .threshold-field input[type='range'] {
+      width: 100%;
+      margin: 0;
+    }
+    .threshold-scale {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--graphite);
+    }
+    .clip.inherited {
+      border-style: dashed;
+      opacity: 0.85;
     }
     .clip {
       --c: var(--spk0);
@@ -1525,7 +1842,14 @@ export class EditorComponent implements OnInit {
   protected readonly selectedDeviceId = signal('');
   protected readonly copied = signal(false);
   protected readonly exportError = signal<string | null>(null);
-  protected readonly openMenu = signal<'options' | 'translate' | 'export' | null>(null);
+  protected readonly openMenu = signal<'options' | 'translate' | 'export' | 'speakers' | null>(
+    null,
+  );
+  protected readonly selectedTrackClipId = signal<number | null>(null);
+  protected readonly editingSpeakerIndex = signal<number | null>(null);
+  protected readonly editingSpeakerTurnId = signal<number | null>(null);
+  protected readonly editingSpeakerValue = signal<string>('');
+  protected readonly selectedSpeakers = signal<number[]>([]);
   protected readonly selectionRange = signal<{ start: number; end: number } | null>(null);
   protected readonly translations = signal<Record<number, string>>({});
   protected readonly levelBars = Array.from({ length: 16 }, (_, i) => i);
@@ -1685,7 +2009,10 @@ export class EditorComponent implements OnInit {
     }
   }
 
-  protected toggleMenu(which: 'options' | 'translate' | 'export', event: MouseEvent): void {
+  protected toggleMenu(
+    which: 'options' | 'translate' | 'export' | 'speakers',
+    event: MouseEvent,
+  ): void {
     event.stopPropagation();
     this.openMenu.update((cur) => (cur === which ? null : which));
   }
@@ -1819,17 +2146,69 @@ export class EditorComponent implements OnInit {
     return turn.words.map((w) => w.text).join(' ');
   }
 
-  protected promptRenameSpeaker(index: number): void {
-    if (typeof window === 'undefined') return;
-    const current = this.session.speakerName(index);
-    const next = window.prompt('Speaker name:', current);
-    if (next && next.trim()) {
+  protected promptRenameSpeaker(index: number, turnId: number | null = null): void {
+    this.editingSpeakerIndex.set(index);
+    this.editingSpeakerTurnId.set(turnId);
+    this.editingSpeakerValue.set(this.session.speakerName(index));
+  }
+
+  protected isSpeakerSelected(index: number): boolean {
+    return this.selectedSpeakers().includes(index);
+  }
+
+  protected toggleSpeakerSelection(index: number): void {
+    this.selectedSpeakers.update((cur) =>
+      cur.includes(index) ? cur.filter((i) => i !== index) : [...cur, index],
+    );
+  }
+
+  protected onSpeakerBadgeClick(index: number, event: MouseEvent, turnId: number): void {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      event.preventDefault();
+      this.toggleSpeakerSelection(index);
+      return;
+    }
+    this.promptRenameSpeaker(index, turnId);
+  }
+
+  protected mergeSelectionTargets(targetIndex: number): number[] {
+    const cur = this.selectedSpeakers();
+    return cur.includes(targetIndex) ? cur : [...cur, targetIndex];
+  }
+
+  protected mergeSelectedInto(targetIndex: number): void {
+    const sources = this.selectedSpeakers().filter((i) => i !== targetIndex);
+    this.selectedSpeakers.set([]);
+    if (!sources.length) return;
+    this.session.mergeMultipleSpeakers(sources, targetIndex);
+  }
+
+  protected onRenameSpeakerInput(event: Event): void {
+    this.editingSpeakerValue.set((event.target as HTMLInputElement).value);
+  }
+
+  protected onRenameSpeakerKeydown(event: KeyboardEvent, index: number): void {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      this.commitRenameSpeaker(index);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      this.editingSpeakerIndex.set(null);
+    }
+  }
+
+  protected commitRenameSpeaker(index: number): void {
+    if (this.editingSpeakerIndex() !== index) return;
+    const next = this.editingSpeakerValue().trim();
+    this.editingSpeakerIndex.set(null);
+    if (next) {
       this.session.ensureSpeakerCount(index + 1);
-      this.session.renameSpeaker(index, next.trim());
+      this.session.renameSpeaker(index, next);
     }
   }
 
   protected onClipClick(turn: TranscriptTurn, event: MouseEvent): void {
+    this.selectedTrackClipId.set(turn.id);
     if (event.shiftKey) {
       const count = Math.max(2, this.session.speakers().length);
       this.session.ensureSpeakerCount(count);
@@ -1837,6 +2216,30 @@ export class EditorComponent implements OnInit {
       return;
     }
     this.session.seek(turn.start);
+  }
+
+  protected onDiarizationThresholdChange(event: Event): void {
+    const value = Number((event.target as HTMLInputElement).value);
+    this.session.regroupSpeakers(value);
+  }
+
+  protected onIncludeSpeakersInSrtToggle(event: Event): void {
+    this.session.includeSpeakerLabelsInSrt.set((event.target as HTMLInputElement).checked);
+  }
+
+  protected onMergeSpeakerSelect(fromIndex: number, event: Event): void {
+    const el = event.target as HTMLSelectElement;
+    const raw = el.value;
+    el.value = '';
+    if (!raw) return;
+    const toIndex = Number(raw);
+    if (Number.isInteger(toIndex)) {
+      this.session.mergeSpeakers(fromIndex, toIndex);
+    }
+  }
+
+  protected isTurnInherited(turn: TranscriptTurn): boolean {
+    return turn.words.length > 0 && turn.words.every((w) => w.inherited);
   }
 
   protected onTabKeydown(event: KeyboardEvent, current: EditorView): void {
@@ -1976,8 +2379,10 @@ export class EditorComponent implements OnInit {
       await navigator.clipboard.writeText(text);
       this.copied.set(true);
       setTimeout(() => this.copied.set(false), 1500);
-    } catch {
-      // ignore clipboard errors
+    } catch (err) {
+      this.exportError.set(
+        err instanceof Error ? err.message : 'Could not copy text to the clipboard.',
+      );
     }
   }
 
@@ -2024,6 +2429,15 @@ export class EditorComponent implements OnInit {
     void this.speech.transcribeFile(file, false);
   }
 
+  protected transcribedPercent(): number {
+    const dur = this.session.duration();
+    if (dur <= 0) return 0;
+    const done = this.session
+      .completedBlocks()
+      .reduce((sum, b) => sum + Math.max(0, b.end - b.start), 0);
+    return Math.min(100, Math.round((done / dur) * 100));
+  }
+
   protected resumeFile(): void {
     const file = this.session.file();
     if (!file) return;
@@ -2033,7 +2447,6 @@ export class EditorComponent implements OnInit {
       this.modelChoice.set({ started, selected });
       return;
     }
-    if (!this.confirmRetranscribe()) return;
     void this.speech.transcribeFile(file, true);
   }
 
@@ -2051,14 +2464,13 @@ export class EditorComponent implements OnInit {
       this.engine.openModelDialog();
       return;
     }
-    if (!this.confirmRetranscribe()) return;
     void this.speech.transcribeFile(file, true);
   }
 
   protected resumeMissingWithSelected(): void {
     const file = this.session.file();
     this.modelChoice.set(null);
-    if (!file || !this.confirmRetranscribe()) return;
+    if (!file) return;
     void this.speech.transcribeFile(file, true);
   }
 
@@ -2095,10 +2507,12 @@ export class EditorComponent implements OnInit {
   }
 
   protected trackClipTitle(turn: TranscriptTurn): string {
+    const parts: string[] = [];
     const model = this.wordsModelTitle(turn.words);
-    return model
-      ? `${model} · Click to play · Shift-click to change speaker`
-      : 'Click to play · Shift-click to change speaker';
+    if (model) parts.push(model);
+    if (this.isTurnInherited(turn)) parts.push('Inherited speaker');
+    parts.push('Click to play · Shift-click to change speaker');
+    return parts.join(' · ');
   }
 
   protected cancelAndReset(): void {
@@ -2296,20 +2710,65 @@ export class EditorComponent implements OnInit {
     if (target && (target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName))) {
       return;
     }
-    // Editing shortcuts act only in the Timeline view with a loaded project.
-    if (this.view() !== 'timeline' || this.projects.loading()) return;
+    if (event.key === 'Escape' && this.openMenu()) {
+      event.preventDefault();
+      this.openMenu.set(null);
+      return;
+    }
+    if (this.projects.loading()) return;
     if (event.ctrlKey || event.metaKey) {
       const key = event.key.toLowerCase();
       if (key === 'z') {
         event.preventDefault();
-        if (event.shiftKey) this.redoCue();
-        else this.undoCue();
+        if (event.shiftKey) {
+          this.redoCue();
+        } else if (this.view() === 'tracks' && this.session.canUndoSpeaker()) {
+          this.session.undoSpeakerAction();
+        } else {
+          this.undoCue();
+        }
+        return;
       } else if (key === 'y') {
         event.preventDefault();
         this.redoCue();
+        return;
+      }
+    }
+    if (this.view() === 'tracks') {
+      const clips = this.trackClips();
+      if (!clips.length) return;
+      const curIdx = clips.findIndex((c) => c.id === this.selectedTrackClipId());
+      const activeIdx = curIdx >= 0 ? curIdx : 0;
+      const clip = clips[activeIdx];
+      const key = event.key;
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        event.preventDefault();
+        const delta = key === 'ArrowRight' ? 1 : -1;
+        const nextIdx = Math.max(0, Math.min(clips.length - 1, activeIdx + delta));
+        this.selectedTrackClipId.set(clips[nextIdx].id);
+        this.session.seek(clips[nextIdx].start);
+      } else if (event.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
+        event.preventDefault();
+        const count = this.session.speakers().length;
+        if (count > 1) {
+          const delta = key === 'ArrowDown' ? 1 : -1;
+          const nextSpk = (clip.speaker + delta + count) % count;
+          this.session.reassignTurnSpeaker(clip, nextSpk);
+        }
+      } else if (/^[1-9]$/.test(key)) {
+        const spkIdx = Number(key) - 1;
+        if (spkIdx < this.session.speakers().length) {
+          event.preventDefault();
+          this.session.reassignTurnSpeaker(clip, spkIdx);
+        }
+      } else if (key.toLowerCase() === 'r') {
+        event.preventDefault();
+        this.promptRenameSpeaker(clip.speaker);
       }
       return;
     }
+    // Editing shortcuts act only in the Timeline view with a loaded project.
+    if (this.view() !== 'timeline') return;
     const idx = this.editIndex();
     if (idx === null) return;
     const step = 0.1;

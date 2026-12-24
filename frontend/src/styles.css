@@ -1,3 +1,5 @@
+@import '@angular/cdk/overlay-prebuilt.css';
+
 @font-face {
   font-family: Recursive;
   src: url('/assets/recursive.ttf');
@@ -702,4 +704,50 @@ legend {
       border-color 0.15s,
       color 0.15s;
   }
+}
+
+.cdk-speaker-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 210px;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.cdk-speaker-menu button[cdkMenuItem] {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cdk-speaker-menu button[cdkMenuItem]:hover,
+.cdk-speaker-menu button[cdkMenuItem]:focus-visible {
+  background: var(--tape-soft);
+  color: var(--tape);
+  outline: none;
+}
+
+.cdk-speaker-menu button[cdkMenuItem].primary {
+  background: var(--tape);
+  color: var(--on-tape);
+}
+
+.cdk-speaker-menu button[cdkMenuItem].primary:hover,
+.cdk-speaker-menu button[cdkMenuItem].primary:focus-visible {
+  opacity: 0.92;
+  color: var(--on-tape);
 }
