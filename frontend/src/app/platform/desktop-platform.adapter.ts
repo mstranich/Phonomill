@@ -23,6 +23,8 @@ interface NativeBridge {
   add_to_batch(): Promise<BatchAdded[] | null>;
   add_folder_to_batch(): Promise<BatchAdded[] | null>;
   pick_watch_folder(): Promise<string | null>;
+  minimize_to_tray(): Promise<void>;
+  quit_app(): Promise<void>;
 }
 
 type BridgeWindow = Window & { pywebview?: { api?: NativeBridge } };
@@ -104,6 +106,18 @@ export class DesktopPlatformAdapter implements PlatformAdapter {
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : 'Could not pick a folder to watch.');
     }
+  }
+
+  async minimizeToTray(): Promise<void> {
+    const bridge = await this.resolveBridge();
+    if (!bridge) return;
+    await bridge.minimize_to_tray();
+  }
+
+  async quitApp(): Promise<void> {
+    const bridge = await this.resolveBridge();
+    if (!bridge) return;
+    await bridge.quit_app();
   }
 
   private async resolveBridge(): Promise<NativeBridge | null> {

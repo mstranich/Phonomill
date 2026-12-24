@@ -1,22 +1,24 @@
 ---
-status: planned
+status: complete
 created: 2026-12-16
 priority: medium
 depends_on:
 - '008'
 - '015'
 created_at: 2026-12-16T15:40:55.381848400Z
-updated_at: 2026-12-17T19:15:40.388077Z
+updated_at: 2026-12-24T04:18:00Z
 ---
 
 # Control Earforge from the system tray
 
-Manage the background process without a console.
+Manage the single-process Earforge app from the system tray without a console.
 
 ## Acceptance criteria
 
-- [ ] Show status, open the WebUI or desktop app, unload the model and stop the service. Keep client exit separate from server shutdown.
-- [ ] Reflect state changes and reconnect after service restarts. Keep the service running when the tray app exits.
-- [ ] Install and remove automatic startup at sign-in (Windows service / scheduled task with on-demand elevation).
+- [x] Show status (HTTP server and loaded model), open the desktop app, open the WebUI when HTTP is enabled, unload the model, and exit cleanly.
+- [x] When closing the desktop window, prompt with a unified in-app modal offering **Minimize to tray** (primary) or **Quit**. Warn and require confirmation before quitting if work or services would be interrupted, prioritizing warnings in order: active transcription or batch processing first, then active HTTP service.
+- [x] Start directly in the system tray with `--tray` (no window or console), running the configured HTTP server and background tasks.
+- [x] Keep the internal desktop channel private so no WebUI is exposed on a random port; the WebUI and Whisper-compatible API share only the configured fixed-port HTTP listener.
+- [x] Expose an automatic startup toggle in Settings (user-space sign-in, no elevation) that launches Earforge with `--tray`.
 
 [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)

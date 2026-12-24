@@ -23,7 +23,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import batch, catalog, projects, service, streaming, transcriptions, watch
+from . import autostart, batch, catalog, projects, service, streaming, transcriptions, watch
 from .bergamot import Translator
 from .catalog import ROOT
 from .media import Expired, refs
@@ -59,6 +59,7 @@ if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
 translator = Translator()
 runtime = Runtime(gpu)
 public_listener = service.PublicListener()
+_internal_port: int | None = None
 runs = deque(maxlen=500)
 peak = 0
 # Serializes project revision check-and-write so two PUTs cannot both win the
@@ -165,7 +166,11 @@ def desktop(path: str = ""):
 # One segment only: nested paths such as /api/engine keep their own routes and 404s.
 @app.get("/")
 @app.get("/{path}")
-def webui(path: str = ""):
+def webui(request: Request, path: str = ""):
+    if _internal_port is not None:
+        server = request.scope.get("server")
+        if server and server[1] == _internal_port:
+            raise HTTPException(404)
     res = _serve_dist(_angular_dist_dir(), path)
     if res is None:
         raise HTTPException(404)
@@ -416,6 +421,28 @@ async def put_settings(request: Request):
         raise HTTPException(422, str(exc)) from exc
     except OSError as exc:
         raise HTTPException(503, f"Could not write settings: {exc}") from exc
+
+
+@app.get("/api/autostart")
+def get_autostart():
+    return {"enabled": autostart.is_enabled(), "supported": autostart.is_supported()}
+
+
+@app.put("/api/autostart")
+async def put_autostart(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    if not isinstance(body, dict) or type(body.get("enabled")) is not bool:
+        raise HTTPException(422, "Expected JSON object with boolean 'enabled'")
+    try:
+        enabled = autostart.set_enabled(body["enabled"])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(503, f"Could not update startup setting: {exc}") from exc
+    return {"enabled": enabled, "supported": autostart.is_supported()}
 
 
 @app.get("/api/service")

@@ -16,6 +16,9 @@ def main():
         "--webui", action="store_true", help="Open the browser instead of the desktop app"
     )
     parser.add_argument("--no-open", action="store_true", help="Start only the server")
+    parser.add_argument(
+        "--tray", action="store_true", help="Start minimized in the system tray"
+    )
     parser.add_argument("--host", choices=["localhost", "127.0.0.1", "0.0.0.0"], default="127.0.0.1")
     sub = parser.add_subparsers()
     models = sub.add_parser("models")
@@ -65,7 +68,10 @@ def main():
 
         port = listener.getsockname()[1]
         url = f"http://localhost:{port}/"
-        print(f"Serving Earforge at {url}", flush=True)
+        if desktop_mode:
+            app_mod._internal_port = port
+        else:
+            print(f"Serving Earforge at {url}", flush=True)
         config = uvicorn.Config(
             app_mod.app,
             host=bind_host,
@@ -91,7 +97,7 @@ def main():
                     print(f"Could not start public API listener: {exc}", flush=True)
             from earforge import desktop
 
-            desktop.run(server, [listener], url, desktop.storage_dir())
+            desktop.run(server, [listener], url, desktop.storage_dir(), start_hidden=args.tray)
         else:
             if not args.no_open:
                 threading.Timer(1, webbrowser.open, args=(url,)).start()

@@ -40,6 +40,12 @@ class FakeWindow:
     def get_current_url(self):
         return self.url
 
+    def hide(self):
+        pass
+
+    def show(self):
+        pass
+
     def create_file_dialog(
         self, dialog_type, directory="", allow_multiple=False, save_filename="", file_types=()
     ):
@@ -62,7 +68,47 @@ def test_public_attributes():
         "add_to_batch",
         "add_folder_to_batch",
         "pick_watch_folder",
+        "minimize_to_tray",
+        "quit_app",
     }
+
+
+def test_minimize_and_quit_callbacks():
+    events = []
+    window = FakeWindow()
+    bridge = desktop.Bridge(
+        SERVER,
+        on_minimize=lambda: events.append("minimize"),
+        on_quit=lambda: events.append("quit"),
+    )
+    bridge._window = window
+    bridge.minimize_to_tray()
+    bridge.quit_app()
+    assert events == ["minimize", "quit"]
+
+
+def test_window_closer_requests_modal_before_quit():
+    scripts = []
+    destroyed = threading.Event()
+
+    class StubWindow:
+        def evaluate_js(self, script, callback=None):
+            scripts.append(script)
+            if callback is not None:
+                callback(None)
+
+        def destroy(self):
+            destroyed.set()
+
+    closer = desktop.WindowCloser(StubWindow(), timeout=1.0)
+    assert closer.on_closing() is False
+    time.sleep(0.05)
+    assert any("__earforgeRequestClose" in s for s in scripts)
+    assert not destroyed.is_set()
+
+    closer.quit()
+    assert destroyed.wait(1.0)
+    assert any("__earforgeFlushProjects" in s for s in scripts)
 
 
 def test_open_media(clip):
@@ -286,7 +332,7 @@ def wait_destroyed(win, timeout=2.0):
 def test_closing_cancels_first_event_and_destroys_after_flush():
     win = EvalWindow()
     closer = desktop.WindowCloser(win, timeout=1.0)
-    assert closer.on_closing() is False
+    closer.quit()
     assert wait_destroyed(win)
     assert win.eval_calls == 1
     # After the flush the close is no longer cancelled.
@@ -297,7 +343,7 @@ def test_closing_is_bounded_when_page_hangs():
     win = EvalWindow(callback=False)
     closer = desktop.WindowCloser(win, timeout=0.2)
     started = time.perf_counter()
-    assert closer.on_closing() is False
+    closer.quit()
     assert wait_destroyed(win, timeout=1.0)
     assert time.perf_counter() - started < 1.0
 
@@ -305,7 +351,7 @@ def test_closing_is_bounded_when_page_hangs():
 def test_second_close_click_while_waiting_does_nothing():
     win = EvalWindow(callback=False)
     closer = desktop.WindowCloser(win, timeout=1.0)
-    assert closer.on_closing() is False
+    closer.quit()
     assert closer.on_closing() is False
     time.sleep(0.1)
     assert win.eval_calls == 1

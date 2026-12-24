@@ -11,11 +11,13 @@ import os
 import tempfile
 import threading
 import time
+import webbrowser
 from pathlib import Path, PureWindowsPath
 from urllib.parse import urlsplit
 
 from . import batch
 from .media import AUDIO, VIDEO, refs
+from .tray import ICON_PATH, TrayController
 
 START_TIMEOUT = 30
 _MEDIA_EXTS = ";".join("*." + ext[1:] for ext in sorted(AUDIO | VIDEO))
@@ -35,7 +37,7 @@ FLUSH_TIMEOUT = 3.0
 
 
 class WindowCloser:
-    """Cancel the first close, flush pending saves once, then destroy the window.
+    """Intercept close clicks to show the in-app modal, or flush and destroy on quit.
 
     evaluate_js needs the UI thread the closing handler runs on, and the flush
     promise is not awaited there, so the flush happens on a worker: the handler
@@ -48,17 +50,33 @@ class WindowCloser:
         self._window = window
         self._timeout = timeout
         self._done = threading.Event()
+        self._force_quit = threading.Event()
         self._lock = threading.Lock()
         self._started = False
 
     def on_closing(self):
         if self._done.is_set():
             return  # the flush finished; let the window close
+        if self._force_quit.is_set():
+            self._start_flush()
+            return False
+        threading.Thread(target=self._request_close, daemon=True).start()
+        return False
+
+    def quit(self):
+        self._force_quit.set()
+        self._start_flush()
+
+    def _start_flush(self):
         with self._lock:
             if not self._started:
                 self._started = True
                 threading.Thread(target=self._flush_then_destroy, daemon=True).start()
-        return False
+
+    def _request_close(self):
+        self._window.evaluate_js(
+            "window.__earforgeRequestClose && window.__earforgeRequestClose();"
+        )
 
     def _flush_then_destroy(self):
         settled = threading.Event()
@@ -79,11 +97,13 @@ class WindowCloser:
 
 
 class Bridge:
-    def __init__(self, url, queue=None):
+    def __init__(self, url, queue=None, on_minimize=None, on_quit=None):
         self._window = None
         self._url = url
         self._media_dir = None
         self._queue = queue
+        self._on_minimize = on_minimize
+        self._on_quit = on_quit
 
     @property
     def _batch(self):
@@ -177,6 +197,18 @@ class Bridge:
         self._desktop_origin()
         refs.revoke(ref)
 
+    def minimize_to_tray(self):
+        self._desktop_origin()
+        if self._on_minimize is not None:
+            self._on_minimize()
+        else:
+            self._window.hide()
+
+    def quit_app(self):
+        self._desktop_origin()
+        if self._on_quit is not None:
+            self._on_quit()
+
     def _write(self, path, content):
         path = Path(path)
         fd, tmp = tempfile.mkstemp(dir=path.parent)
@@ -189,7 +221,7 @@ class Bridge:
             raise
 
 
-def run(server, sockets, url, storage):
+def run(server, sockets, url, storage, start_hidden=False):
     import webview
 
     thread = None
@@ -206,17 +238,65 @@ def run(server, sockets, url, storage):
 
     bridge = Bridge(url)
     bridge._window = webview.create_window(
-        "Earforge", url + "desktop/", js_api=bridge, width=1280, height=820, text_select=True
+        "Earforge",
+        url + "desktop/",
+        js_api=bridge,
+        width=1280,
+        height=820,
+        text_select=True,
+        hidden=start_hidden,
     )
 
     closer = WindowCloser(bridge._window)
+    bridge._on_minimize = bridge._window.hide
+    bridge._on_quit = closer.quit
     events = getattr(bridge._window, "events", None)
     if events is not None:
         events.closing += closer.on_closing
+
+    def _tray_status():
+        from . import app as app_mod
+
+        svc = app_mod.public_listener.status(app_mod.runtime.settings)
+        loaded = app_mod.runtime.status().get("loaded")
+        return {
+            "http_running": bool(svc.get("running")),
+            "http_port": svc.get("activePort"),
+            "http_url": svc.get("url"),
+            "model_loaded": loaded.get("model") if isinstance(loaded, dict) else None,
+        }
+
+    def _open_webui():
+        st = _tray_status()
+        if st.get("http_running") and st.get("http_url"):
+            webbrowser.open(st["http_url"])
+
+    def _unload_model():
+        from . import app as app_mod
+
+        app_mod.runtime.unload()
+
+    tray = TrayController(
+        on_open_desktop=bridge._window.show,
+        on_open_webui=_open_webui,
+        on_unload_model=_unload_model,
+        on_quit=closer.quit,
+        get_status=_tray_status,
+    )
+    tray.start()
+    start_kwargs = {"private_mode": False, "storage_path": storage}
+    if ICON_PATH.is_file():
+        start_kwargs["icon"] = str(ICON_PATH)
     try:
-        webview.start(private_mode=False, storage_path=storage)
+        try:
+            webview.start(**start_kwargs)
+        except TypeError:
+            start_kwargs.pop("icon", None)
+            webview.start(**start_kwargs)
     except webview.errors.WebViewException as exc:
         print(f"Cannot open the desktop window ({exc}). Use {url} in a browser.", flush=True)
+    finally:
+        tray.stop()
 
     refs.clear()
     if server is not None and thread is not None:

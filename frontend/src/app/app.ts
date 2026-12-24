@@ -1,5 +1,6 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { CloseDialogComponent } from './components/close-dialog.component';
 import { FolderPickerDialogComponent } from './components/folder-picker-dialog.component';
 import { ModelDialogComponent } from './components/model-dialog.component';
 import { StatusBarComponent } from './components/status-bar.component';
@@ -15,6 +16,7 @@ import { SpeechSessionService } from './services/speech-session.service';
     StatusBarComponent,
     ModelDialogComponent,
     FolderPickerDialogComponent,
+    CloseDialogComponent,
   ],
   selector: 'app-root',
   styleUrl: './app.css',

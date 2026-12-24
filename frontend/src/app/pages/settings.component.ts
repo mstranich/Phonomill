@@ -1,6 +1,8 @@
 import { A11yModule } from '@angular/cdk/a11y';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 import { EngineClient } from '../services/engine-client.service';
 import { PackageClient } from '../services/package-client.service';
 import { LiveRecordingStore } from '../services/live-recording-store.service';
@@ -236,6 +238,28 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
         </div>
       </section>
 
+      @if (autostartSupported()) {
+        <section class="card">
+          <div class="pad"><h2>Startup</h2></div>
+          <div class="field">
+            <div>
+              <b>Start at sign-in</b>
+              <small>Starts Earforge minimized in the system tray when you sign in.</small>
+            </div>
+            <input
+              type="checkbox"
+              role="switch"
+              class="switch"
+              aria-label="Start at sign-in"
+              [ngModel]="autostartEnabled()"
+              [disabled]="autostartBusy()"
+              (ngModelChange)="setAutostart($event)"
+              name="autostart"
+            />
+          </div>
+        </section>
+      }
+
       <section class="card">
         <div class="pad"><h2>Benchmark</h2></div>
         <div class="field">
@@ -285,6 +309,8 @@ export class SettingsComponent implements OnInit {
   protected readonly engine = inject(EngineClient);
   protected readonly packages = inject(PackageClient);
   protected readonly store = inject(LiveRecordingStore);
+  private readonly http = inject(HttpClient);
+  private readonly headers = new HttpHeaders({ 'X-Earforge': '1' });
 
   protected draftModel = 'q4';
   protected draftDevice = 'cpu';
@@ -295,6 +321,9 @@ export class SettingsComponent implements OnInit {
   protected readonly requiresReload = signal(false);
 
   protected readonly askDownload = signal(this.readAskDownload());
+  protected readonly autostartEnabled = signal(false);
+  protected readonly autostartSupported = signal(false);
+  protected readonly autostartBusy = signal(false);
   protected readonly benchRunning = signal(false);
   protected readonly benchResult = signal<string | null>(null);
   protected readonly creditsOpen = signal(false);
@@ -341,12 +370,19 @@ export class SettingsComponent implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
-    const [, , , saved] = await Promise.all([
+    const [, , , saved, autostartRes] = await Promise.all([
       this.engine.refresh(),
       this.packages.refresh(),
       this.store.refresh(),
       this.engine.getSettings(),
+      firstValueFrom(this.http.get<{ enabled: boolean; supported: boolean }>('/api/autostart')).catch(
+        () => null,
+      ),
     ]);
+    if (autostartRes) {
+      this.autostartSupported.set(Boolean(autostartRes.supported));
+      this.autostartEnabled.set(Boolean(autostartRes.enabled));
+    }
     const st = this.engine.engine();
     const src = saved?.settings ?? st?.loaded ?? st?.selected;
     if (src?.model) this.draftModel = src.model;
@@ -440,6 +476,26 @@ export class SettingsComponent implements OnInit {
       localStorage.setItem(ASK_DOWNLOAD_KEY, value ? '1' : '0');
     } catch {
       // ignore
+    }
+  }
+
+  protected async setAutostart(value: boolean): Promise<void> {
+    this.autostartBusy.set(true);
+    try {
+      const res = await firstValueFrom(
+        this.http.put<{ enabled: boolean; supported: boolean }>(
+          '/api/autostart',
+          { enabled: Boolean(value) },
+          { headers: this.headers },
+        ),
+      );
+      this.autostartEnabled.set(Boolean(res.enabled));
+      this.autostartSupported.set(Boolean(res.supported));
+    } catch {
+      // Revert to previous state on failure.
+      this.autostartEnabled.set(!value);
+    } finally {
+      this.autostartBusy.set(false);
     }
   }
 

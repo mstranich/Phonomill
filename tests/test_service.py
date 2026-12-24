@@ -98,3 +98,12 @@ def test_external_http_blocked_when_api_disabled(tmp_path, monkeypatch):
     client = TestClient(app_mod.app)
     r = client.post("/v1/audio/transcriptions")
     assert r.status_code == 403
+
+
+def test_internal_port_blocks_webui_but_allows_desktop_and_api(monkeypatch):
+    client = TestClient(app_mod.app)
+    monkeypatch.setattr(app_mod, "_internal_port", 80)
+    assert client.get("/").status_code == 404
+    assert client.get("/settings").status_code == 404
+    assert client.get("/api/engine").status_code == 200
+    assert client.get("/desktop/").status_code in (200, 503)

@@ -53,6 +53,8 @@ export interface PlatformAdapter {
   addToBatch?(): Promise<BatchAdded[] | null>;
   addFolderToBatch?(): Promise<BatchAdded[] | null>;
   pickWatchFolder?(): Promise<string | null>;
+  minimizeToTray?(): Promise<void>;
+  quitApp?(): Promise<void>;
 }
 
 export const PLATFORM_ADAPTER = new InjectionToken<PlatformAdapter>('PLATFORM_ADAPTER');
