@@ -21,6 +21,11 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "port": 8232,
     "lanEnabled": False,
     "internetEnabled": False,
+    "youtubeEnabled": False,
+    "ytDlpPath": "",
+    "onlineDownloadsDir": "",
+    "onlineMaxMb": 500,
+    "onlineTimeoutSec": 600,
 }
 
 # Mapping between API camelCase keys and TOML snake_case keys.
@@ -35,6 +40,11 @@ _TOML_KEYS = {
     "port": "port",
     "lanEnabled": "lan_enabled",
     "internetEnabled": "internet_enabled",
+    "youtubeEnabled": "youtube_enabled",
+    "ytDlpPath": "yt_dlp_path",
+    "onlineDownloadsDir": "online_downloads_dir",
+    "onlineMaxMb": "online_max_mb",
+    "onlineTimeoutSec": "online_timeout_sec",
 }
 _API_KEYS = {v: k for k, v in _TOML_KEYS.items()}
 
@@ -70,9 +80,18 @@ def validate(data: dict) -> dict:
     idle = merged["idleSeconds"]
     if type(idle) is not int or not 0 <= idle <= 86400:
         raise SettingsError("idleSeconds must be an integer from 0 to 86400.")
-    for key in ("apiEnabled", "lanEnabled", "internetEnabled"):
+    for key in ("apiEnabled", "lanEnabled", "internetEnabled", "youtubeEnabled"):
         if type(merged[key]) is not bool:
             raise SettingsError(f"{key} must be a boolean.")
+    for key in ("ytDlpPath", "onlineDownloadsDir"):
+        if not isinstance(merged[key], str):
+            raise SettingsError(f"{key} must be a string.")
+    max_mb = merged["onlineMaxMb"]
+    if type(max_mb) is not int or not 10 <= max_mb <= 10240:
+        raise SettingsError("onlineMaxMb must be an integer from 10 to 10240.")
+    timeout_sec = merged["onlineTimeoutSec"]
+    if type(timeout_sec) is not int or not 30 <= timeout_sec <= 7200:
+        raise SettingsError("onlineTimeoutSec must be an integer from 30 to 7200.")
     port = merged["port"]
     if type(port) is not int or not 1024 <= port <= 65535:
         raise SettingsError("port must be an integer from 1024 to 65535.")
@@ -89,6 +108,11 @@ def validate(data: dict) -> dict:
         "port": port,
         "lanEnabled": lan,
         "internetEnabled": internet,
+        "youtubeEnabled": merged["youtubeEnabled"],
+        "ytDlpPath": merged["ytDlpPath"].strip(),
+        "onlineDownloadsDir": merged["onlineDownloadsDir"].strip(),
+        "onlineMaxMb": max_mb,
+        "onlineTimeoutSec": timeout_sec,
     }
 
 

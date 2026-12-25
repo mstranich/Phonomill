@@ -4,6 +4,8 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { EngineClient } from '../services/engine-client.service';
+import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
+import { OnlineClientService } from '../services/online-client.service';
 import { PackageClient } from '../services/package-client.service';
 import { LiveRecordingStore } from '../services/live-recording-store.service';
 import { decodeAudio } from '../utils/decode';
@@ -238,6 +240,119 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
         </div>
       </section>
 
+      <section class="card">
+        <div class="row pad">
+          <h2 class="fill">Online sources</h2>
+          @if (onlineSaved()) {
+            <small class="good" aria-live="polite">Saved</small>
+          }
+        </div>
+        @if (onlineError()) {
+          <div class="pad err" role="alert">{{ onlineError() }}</div>
+        }
+        <div class="field">
+          <div>
+            <b>YouTube (yt-dlp)</b>
+            <small>
+              Off by default. Use only for content you own or may download.
+            </small>
+          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            class="switch"
+            aria-label="Enable YouTube downloads"
+            [ngModel]="youtubeEnabled"
+            [disabled]="onlineSaving()"
+            (ngModelChange)="toggleYoutube($event)"
+            name="youtubeEnabled"
+          />
+        </div>
+        <div class="field">
+          <div>
+            <b>yt-dlp status</b>
+            <small>
+              @if (online.status()?.ytDlp?.available) {
+                Detected via {{ online.status()?.ytDlp?.source }}
+                @if (online.status()?.ytDlp?.version) {
+                  ({{ online.status()?.ytDlp?.version }})
+                }
+              } @else {
+                Not found. Install with <code>uv pip install yt-dlp</code>, add
+                <code>yt-dlp</code> to PATH, or set a manual path below.
+              }
+            </small>
+          </div>
+          <button type="button" class="btn" (click)="online.refreshStatus()">Check</button>
+        </div>
+        <div class="field">
+          <div>
+            <b>Manual yt-dlp path</b>
+            <small>Optional path to a <code>yt-dlp</code> executable.</small>
+          </div>
+          <span class="row">
+            <input
+              type="text"
+              aria-label="Manual yt-dlp path"
+              placeholder="Optional path"
+              [(ngModel)]="ytDlpPath"
+              name="ytDlpPath"
+            />
+            @if (platform.pickExecutable) {
+              <button
+                type="button"
+                class="btn"
+                [disabled]="onlineSaving()"
+                (click)="browseYtDlp()"
+              >
+                Browse…
+              </button>
+            }
+            <button
+              type="button"
+              class="btn"
+              [disabled]="onlineSaving()"
+              (click)="saveOnlineSettings()"
+            >
+              Save
+            </button>
+          </span>
+        </div>
+        <div class="field">
+          <div>
+            <b>Online downloads folder</b>
+            <small>Default folder for downloads from Online.</small>
+          </div>
+          <span class="row">
+            <input
+              type="text"
+              aria-label="Online downloads folder"
+              placeholder="Default Earforge downloads folder"
+              [(ngModel)]="onlineDownloadsDir"
+              name="onlineDownloadsDir"
+            />
+            @if (platform.pickWatchFolder) {
+              <button
+                type="button"
+                class="btn"
+                [disabled]="onlineSaving()"
+                (click)="browseOnlineFolder()"
+              >
+                Browse…
+              </button>
+            }
+            <button
+              type="button"
+              class="btn"
+              [disabled]="onlineSaving()"
+              (click)="saveOnlineSettings()"
+            >
+              Save
+            </button>
+          </span>
+        </div>
+      </section>
+
       @if (autostartSupported()) {
         <section class="card">
           <div class="pad"><h2>Startup</h2></div>
@@ -307,9 +422,18 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
 })
 export class SettingsComponent implements OnInit {
   protected readonly engine = inject(EngineClient);
+  protected readonly platform = inject(PLATFORM_ADAPTER);
+  protected readonly online = inject(OnlineClientService);
   protected readonly packages = inject(PackageClient);
   protected readonly store = inject(LiveRecordingStore);
   private readonly http = inject(HttpClient);
+
+  protected youtubeEnabled = false;
+  protected ytDlpPath = '';
+  protected onlineDownloadsDir = '';
+  protected readonly onlineSaving = signal(false);
+  protected readonly onlineSaved = signal(false);
+  protected readonly onlineError = signal<string | null>(null);
   private readonly headers = new HttpHeaders({ 'X-Earforge': '1' });
 
   protected draftModel = 'q4';
@@ -378,7 +502,16 @@ export class SettingsComponent implements OnInit {
       firstValueFrom(this.http.get<{ enabled: boolean; supported: boolean }>('/api/autostart')).catch(
         () => null,
       ),
+      this.online.refreshStatus(),
     ]);
+    const rawSettings = saved?.settings as
+      | { youtubeEnabled?: boolean; ytDlpPath?: string; onlineDownloadsDir?: string }
+      | undefined;
+    if (rawSettings) {
+      this.youtubeEnabled = Boolean(rawSettings.youtubeEnabled);
+      this.ytDlpPath = String(rawSettings.ytDlpPath ?? '');
+      this.onlineDownloadsDir = String(rawSettings.onlineDownloadsDir ?? '');
+    }
     if (autostartRes) {
       this.autostartSupported.set(Boolean(autostartRes.supported));
       this.autostartEnabled.set(Boolean(autostartRes.enabled));
@@ -400,6 +533,50 @@ export class SettingsComponent implements OnInit {
       this.draftIdle = st.idleSeconds;
     }
     this.requiresReload.set(Boolean(saved?.requiresReload));
+  }
+
+  protected async toggleYoutube(enabled: boolean): Promise<void> {
+    this.youtubeEnabled = enabled;
+    await this.saveOnlineSettings();
+  }
+
+  protected async browseYtDlp(): Promise<void> {
+    const picked = await this.platform.pickExecutable?.();
+    if (!picked) return;
+    this.ytDlpPath = picked;
+    await this.saveOnlineSettings();
+  }
+
+  protected async browseOnlineFolder(): Promise<void> {
+    const picked = await this.platform.pickWatchFolder?.();
+    if (!picked) return;
+    this.onlineDownloadsDir = picked;
+    await this.saveOnlineSettings();
+  }
+
+  protected async saveOnlineSettings(): Promise<void> {
+    this.onlineSaving.set(true);
+    this.onlineError.set(null);
+    try {
+      await firstValueFrom(
+        this.http.put(
+          '/api/settings',
+          {
+            youtubeEnabled: this.youtubeEnabled,
+            ytDlpPath: this.ytDlpPath.trim(),
+            onlineDownloadsDir: this.onlineDownloadsDir.trim(),
+          },
+          { headers: new HttpHeaders({ 'X-Earforge': '1' }) },
+        ),
+      );
+      await this.online.refreshStatus();
+      this.onlineSaved.set(true);
+      setTimeout(() => this.onlineSaved.set(false), 2500);
+    } catch (err) {
+      this.onlineError.set(err instanceof Error ? err.message : 'Could not save online settings.');
+    } finally {
+      this.onlineSaving.set(false);
+    }
   }
 
   protected async loadSpecificModel(key: string): Promise<void> {

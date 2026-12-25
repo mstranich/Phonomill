@@ -1,11 +1,14 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { EngineClient } from '../services/engine-client.service';
+import { OnlineClientService } from '../services/online-client.service';
 import { PackageClient } from '../services/package-client.service';
 import { SpeechSessionService } from '../services/speech-session.service';
 
 @Component({
   selector: 'app-status-bar',
   standalone: true,
+  imports: [RouterLink],
   template: `
     <footer class="status" aria-label="Status">
       @if (engine.offline()) {
@@ -92,6 +95,30 @@ import { SpeechSessionService } from '../services/speech-session.service';
         }
       }
       <span class="fill"></span>
+      @if (ytDlpBadge(); as yt) {
+        <span class="popover-host" [class.show]="ytOpen()">
+          <button type="button" [attr.aria-expanded]="ytOpen()" (click)="toggleYt()">
+            <i class="dot" [style.--c]="yt.dot"></i>{{ yt.label }}
+          </button>
+          <div class="tip tip-right">
+            <b>yt-dlp</b>
+            <span>{{ yt.message }}</span>
+            <span
+              >Source <i>{{ yt.source }}</i></span
+            >
+            @if (yt.version) {
+              <span
+                >Version <i>{{ yt.version }}</i></span
+              >
+            }
+            @if (!yt.available) {
+              <div class="row tip-actions">
+                <a class="btn" routerLink="/settings" (click)="ytOpen.set(false)">Go to Settings</a>
+              </div>
+            }
+          </div>
+        </span>
+      }
       @if (rightText(); as rt) {
         <span class="quiet wide">{{ rt }}</span>
       }
@@ -193,14 +220,35 @@ import { SpeechSessionService } from '../services/speech-session.service';
         display: none;
       }
     }
+    .tip-right {
+      left: auto;
+      right: 0;
+    }
   `,
 })
 export class StatusBarComponent {
   protected readonly engine = inject(EngineClient);
+  protected readonly online = inject(OnlineClientService);
   protected readonly packages = inject(PackageClient);
   private readonly speech = inject(SpeechSessionService);
   protected readonly ramOpen = signal(false);
   protected readonly speedOpen = signal(false);
+  protected readonly ytOpen = signal(false);
+
+  protected readonly ytDlpBadge = computed(() => {
+    const st = this.online.status()?.ytDlp;
+    if (!st || !st.hasStatusToReport) return null;
+    const dot = st.available ? 'var(--ok)' : 'var(--signal)';
+    const label = st.available ? 'yt-dlp' : 'yt-dlp missing';
+    return {
+      dot,
+      label,
+      available: st.available,
+      message: st.message || (st.available ? 'Ready' : 'Not found'),
+      source: st.source,
+      version: st.version,
+    };
+  });
 
   protected readonly hasGpu = computed(() => Boolean(this.engine.usage()?.gpu));
 
@@ -308,12 +356,20 @@ export class StatusBarComponent {
 
   protected toggleRam(): void {
     this.speedOpen.set(false);
+    this.ytOpen.set(false);
     this.ramOpen.update((v) => !v);
   }
 
   protected toggleSpeed(): void {
     this.ramOpen.set(false);
+    this.ytOpen.set(false);
     this.speedOpen.update((v) => !v);
+  }
+
+  protected toggleYt(): void {
+    this.ramOpen.set(false);
+    this.speedOpen.set(false);
+    this.ytOpen.update((v) => !v);
   }
 
   protected openModel(): void {

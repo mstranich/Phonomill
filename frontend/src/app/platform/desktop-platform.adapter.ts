@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { BrowserPlatformAdapter } from './browser-platform.adapter';
 import {
+  BatchAddOptions,
   BatchAdded,
   CaptureCapabilities,
   OpenedMedia,
@@ -20,9 +21,10 @@ interface NativeBridge {
   open_media(): Promise<MediaRef | null>;
   save(filename: string, content: string): Promise<boolean>;
   release(ref: string): Promise<unknown>;
-  add_to_batch(): Promise<BatchAdded[] | null>;
-  add_folder_to_batch(): Promise<BatchAdded[] | null>;
+  add_to_batch(options?: BatchAddOptions): Promise<BatchAdded[] | null>;
+  add_folder_to_batch(options?: BatchAddOptions): Promise<BatchAdded[] | null>;
   pick_watch_folder(): Promise<string | null>;
+  pick_executable(): Promise<string | null>;
   minimize_to_tray(): Promise<void>;
   quit_app(): Promise<void>;
 }
@@ -78,21 +80,21 @@ export class DesktopPlatformAdapter implements PlatformAdapter {
     }
   }
 
-  async addToBatch(): Promise<BatchAdded[] | null> {
+  async addToBatch(options?: BatchAddOptions): Promise<BatchAdded[] | null> {
     const bridge = await this.resolveBridge();
     if (!bridge) return null;
     try {
-      return await bridge.add_to_batch();
+      return await bridge.add_to_batch(options);
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : 'Could not add files to the batch.');
     }
   }
 
-  async addFolderToBatch(): Promise<BatchAdded[] | null> {
+  async addFolderToBatch(options?: BatchAddOptions): Promise<BatchAdded[] | null> {
     const bridge = await this.resolveBridge();
     if (!bridge) return null;
     try {
-      return await bridge.add_folder_to_batch();
+      return await bridge.add_folder_to_batch(options);
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : 'Could not add a folder to the batch.');
     }
@@ -105,6 +107,16 @@ export class DesktopPlatformAdapter implements PlatformAdapter {
       return await bridge.pick_watch_folder();
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : 'Could not pick a folder to watch.');
+    }
+  }
+
+  async pickExecutable(): Promise<string | null> {
+    const bridge = await this.resolveBridge();
+    if (!bridge) return null;
+    try {
+      return await bridge.pick_executable();
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : 'Could not pick an executable file.');
     }
   }
 

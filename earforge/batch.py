@@ -393,7 +393,8 @@ class Queue:
     def _options(self, job):
         """Engine options of the job: fixed on its first run so that a restart
         resumes with the same model; None when no speech model is installed."""
-        if not job.get("options"):
+        existing = job.get("options") if isinstance(job.get("options"), dict) else {}
+        if not existing or not existing.get("model"):
             selected = getattr(self.runtime, "selected", None)
             if not selected:
                 have = catalog.inventory()
@@ -406,7 +407,9 @@ class Queue:
                 if key is None:
                     return None
                 selected = {"model": key}
-            job["options"] = dict(selected)
+            merged = dict(selected)
+            merged.update(existing)
+            job["options"] = merged
         opts = dict(job["options"])
         opts.setdefault("language", None)
         opts.setdefault("mode", "verbatim")
@@ -592,8 +595,11 @@ class Queue:
         _atomic(srt, cues_to_srt(doc.get("cues", [])))
         self._srt_hashes[str(srt)] = _sha256(srt)
 
-    def add(self, paths):
-        return self.add_with_policy(paths)
+    def add(self, paths, *, options=None):
+        formats = None
+        if isinstance(options, dict) and options.get("exportSrt") is False:
+            formats = ("project",)
+        return self.add_with_policy(paths, formats=formats, options=options)
 
     def add_with_policy(self, paths, *, formats=None, output_dir=None, options=None):
         jobs = self._new_jobs(paths)
@@ -610,8 +616,8 @@ class Queue:
         self.start()
         return [{"id": job["id"], "name": job["name"]} for job in jobs]
 
-    def add_folder(self, folder):
-        return self.add(_folder_files(folder))
+    def add_folder(self, folder, *, options=None):
+        return self.add(_folder_files(folder), options=options)
 
     def _new_jobs(self, paths):
         jobs = []
@@ -718,6 +724,21 @@ class Queue:
                 self._save()
             self._delete_checkpoint(job_id)
             self._cond.notify_all()
+
+    def clear_finished(self) -> int:
+        with self._cond:
+            finished_ids = [
+                j["id"] for j in self._jobs if j["status"] in ("done", "failed", "cancelled")
+            ]
+            if not finished_ids:
+                return 0
+            finished_set = set(finished_ids)
+            self._jobs = [j for j in self._jobs if j["id"] not in finished_set]
+            self._save()
+            for job_id in finished_ids:
+                self._delete_checkpoint(job_id)
+            self._cond.notify_all()
+            return len(finished_ids)
 
     def replace(self, job_id):
         with self._cond:

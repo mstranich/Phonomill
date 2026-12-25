@@ -147,20 +147,22 @@ class Bridge:
             return [str(item) for item in result]
         return [str(result)]
 
-    def add_to_batch(self):
+    def add_to_batch(self, options=None):
         self._desktop_origin()
         import webview
 
-        return self._batch.add(self._pick(webview.FileDialog.OPEN, allow_multiple=True))
+        opts = options if isinstance(options, dict) else None
+        return self._batch.add(self._pick(webview.FileDialog.OPEN, allow_multiple=True), options=opts)
 
-    def add_folder_to_batch(self):
+    def add_folder_to_batch(self, options=None):
         self._desktop_origin()
         import webview
 
         picked = self._pick(webview.FileDialog.FOLDER, allow_multiple=False)
         if not picked:
             return None
-        return self._batch.add_folder(picked[0])
+        opts = options if isinstance(options, dict) else None
+        return self._batch.add_folder(picked[0], options=opts)
 
     def pick_watch_folder(self):
         self._desktop_origin()
@@ -170,6 +172,24 @@ class Bridge:
         if not picked:
             return None
         return picked[0]
+
+    def pick_executable(self):
+        self._desktop_origin()
+        import webview
+
+        file_types = (
+            ("Executable (*.exe;*.cmd;*.bat)", "All files (*.*)")
+            if os.name == "nt"
+            else ("All files (*.*)",)
+        )
+        result = self._window.create_file_dialog(
+            webview.FileDialog.OPEN,
+            allow_multiple=False,
+            file_types=file_types,
+        )
+        if not result:
+            return None
+        return result[0] if isinstance(result, (list, tuple)) else result
 
     def save(self, filename, content):
         self._desktop_origin()

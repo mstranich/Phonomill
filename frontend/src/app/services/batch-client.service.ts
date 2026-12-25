@@ -80,6 +80,10 @@ export class BatchClient {
     this.act(`/api/batch/${id}/remove`, 'post');
   }
 
+  clearFinished(): void {
+    this.act('/api/batch/clear', 'post');
+  }
+
   replace(id: string): void {
     this.act(`/api/batch/${id}/replace`, 'post');
   }

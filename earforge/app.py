@@ -23,7 +23,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import autostart, batch, catalog, projects, service, streaming, transcriptions, watch
+from . import autostart, batch, catalog, online, projects, service, streaming, transcriptions, watch
 from .bergamot import Translator
 from .catalog import ROOT
 from .media import Expired, refs
@@ -261,8 +261,121 @@ def _stored_revision(path: Path) -> int:
 _BATCH_ACTIONS = ("pause", "resume", "cancel", "retry", "remove", "replace")
 
 
+@app.get("/api/online/status")
+def online_status():
+    return online.downloads.status(runtime.settings.get())
+
+
+@app.post("/api/online/search")
+async def online_search(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Expected a JSON object")
+    query = str(body.get("query") or "").strip()
+    source = str(body.get("source") or "youtube").strip()
+    if source != "youtube":
+        raise HTTPException(400, f"Unsupported server search source: {source}")
+    return await run_in_threadpool(online.search_youtube, query, runtime.settings.get())
+
+
+@app.post("/api/online/preview")
+async def online_preview(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Expected a JSON object")
+    url = str(body.get("url") or "").strip()
+    playlist_mode = str(body.get("playlistMode") or "ask")
+    try:
+        return await run_in_threadpool(online.preview_url, url, runtime.settings.get(), playlist_mode)
+    except online.UnsafeUrlError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except online.OnlineError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/online/downloads")
+def online_downloads_list():
+    return online.downloads.list_jobs(runtime.settings.get())
+
+
+@app.post("/api/online/downloads")
+async def online_downloads_start(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Expected a JSON object")
+    try:
+        return online.downloads.start_download(body, runtime.settings.get())
+    except online.UnsafeUrlError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except online.OnlineError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/api/online/downloads/{job_id}/cancel")
+def online_downloads_cancel(job_id: str):
+    if not online.downloads.cancel(job_id):
+        raise HTTPException(404, "No such download")
+    return online.downloads.list_jobs(runtime.settings.get())
+
+
+@app.post("/api/online/downloads/{job_id}/open")
+def online_downloads_open(job_id: str):
+    opened = online.downloads.open_download(job_id)
+    if opened is None:
+        raise HTTPException(404, "No finished download to open")
+    return opened
+
+
+@app.post("/api/online/downloads/clear")
+def online_downloads_clear():
+    online.downloads.clear_finished()
+    return online.downloads.list_jobs(runtime.settings.get())
+
+
+@app.delete("/api/online/downloads/{job_id}")
+def online_downloads_remove(job_id: str):
+    if not online.downloads.remove(job_id):
+        raise HTTPException(404, "No finished download to remove")
+    return online.downloads.list_jobs(runtime.settings.get())
+
+
+@app.post("/api/online/proxy")
+async def online_proxy(request: Request):
+    try:
+        body = json.loads(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    url = str((body or {}).get("url") or "").strip() if isinstance(body, dict) else ""
+    try:
+        result = await run_in_threadpool(online.fetch_rss_or_audio, url, runtime.settings.get())
+    except online.UnsafeUrlError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except online.OnlineError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return StreamingResponse(
+        iter([result["body"]]),
+        status_code=result["status"],
+        media_type=result["contentType"],
+    )
+
+
 @app.get("/api/batch")
 def batch_list():
+    return batch.queue.list()
+
+
+@app.post("/api/batch/clear")
+def batch_clear():
+    batch.queue.clear_finished()
     return batch.queue.list()
 
 

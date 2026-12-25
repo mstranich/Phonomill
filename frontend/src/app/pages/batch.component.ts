@@ -1,5 +1,6 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { timer } from 'rxjs';
 import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
@@ -11,6 +12,7 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
 @Component({
   selector: 'app-batch',
   standalone: true,
+  imports: [FormsModule],
   template: `
     <div class="page">
       <div class="row pad">
@@ -20,6 +22,39 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
           <button type="button" class="btn" (click)="addFolder()">Add folder</button>
         }
       </div>
+
+      @if (isDesktop) {
+        <section class="card pad">
+          <div class="row wrap">
+            <label class="row">
+              <input type="checkbox" name="batchExportSrt" [(ngModel)]="exportSrt" />
+              Generate .srt
+            </label>
+            <label class="row">
+              <input type="checkbox" name="batchDiarize" [(ngModel)]="diarize" />
+              Identify speakers
+            </label>
+            <select name="batchModel" aria-label="Model" [(ngModel)]="batchModel">
+              <option value="">Default model</option>
+              <option value="q4">Nano</option>
+              <option value="large-q4">Cohere Transcribe 2B</option>
+            </select>
+            <label class="row" title="Higher values separate speakers more strictly (default 0.42)">
+              Speaker sensitivity
+              <input
+                type="number"
+                name="batchSensitivity"
+                aria-label="Speaker sensitivity"
+                min="0.1"
+                max="0.95"
+                step="0.02"
+                style="width: 72px"
+                [(ngModel)]="sensitivity"
+              />
+            </label>
+          </div>
+        </section>
+      }
 
       @if (!isDesktop) {
         <section class="card pad readonly-banner" role="note">
@@ -137,7 +172,17 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
         }
         @if (finished().length) {
           <section class="card" aria-label="Finished">
-            <div class="head">Finished</div>
+            <div class="head row">
+              <span class="fill">Finished</span>
+              <button
+                type="button"
+                class="btn"
+                title="Remove finished entries from this list (keeps files on disk)"
+                (click)="batch.clearFinished()"
+              >
+                Clear finished
+              </button>
+            </div>
             @for (job of finished(); track job.id) {
               <div class="row job">
                 <span class="name fill">{{ job.name }}</span>
@@ -259,13 +304,27 @@ export class BatchComponent implements OnInit {
     return 0;
   }
 
+  protected exportSrt = true;
+  protected diarize = false;
+  protected batchModel = '';
+  protected sensitivity = 0.42;
+
+  private batchOptions() {
+    return {
+      exportSrt: this.exportSrt,
+      diarize: this.diarize,
+      model: this.batchModel || null,
+      sensitivity: this.sensitivity,
+    };
+  }
+
   protected async addFiles(): Promise<void> {
     const fn = this.platform.addToBatch;
     if (!fn) {
       this.batch.error.set('Files are added from the desktop app.');
       return;
     }
-    if (await fn.call(this.platform)) this.batch.refresh();
+    if (await fn.call(this.platform, this.batchOptions())) this.batch.refresh();
   }
 
   protected async addFolder(): Promise<void> {
@@ -274,7 +333,7 @@ export class BatchComponent implements OnInit {
       this.batch.error.set('Files are added from the desktop app.');
       return;
     }
-    if (await fn.call(this.platform)) this.batch.refresh();
+    if (await fn.call(this.platform, this.batchOptions())) this.batch.refresh();
   }
 
   protected moveMovable(from: number, to: number): void {

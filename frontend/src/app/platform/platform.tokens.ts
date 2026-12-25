@@ -45,14 +45,22 @@ export interface BatchAdded {
   readonly name: string;
 }
 
+export interface BatchAddOptions {
+  readonly exportSrt?: boolean;
+  readonly diarize?: boolean;
+  readonly model?: string | null;
+  readonly sensitivity?: number | null;
+}
+
 export interface PlatformAdapter {
   readonly target: PlatformTarget;
   openMedia(accept?: string): Promise<OpenedMedia | null>;
   getCaptureCapabilities(): Promise<CaptureCapabilities>;
   save(request: SaveRequest): Promise<boolean>;
-  addToBatch?(): Promise<BatchAdded[] | null>;
-  addFolderToBatch?(): Promise<BatchAdded[] | null>;
+  addToBatch?(options?: BatchAddOptions): Promise<BatchAdded[] | null>;
+  addFolderToBatch?(options?: BatchAddOptions): Promise<BatchAdded[] | null>;
   pickWatchFolder?(): Promise<string | null>;
+  pickExecutable?(): Promise<string | null>;
   minimizeToTray?(): Promise<void>;
   quitApp?(): Promise<void>;
 }
