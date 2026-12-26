@@ -188,4 +188,19 @@ describe('MediaSessionService', () => {
     service.setRangeSelectionMode('drag');
     expect(service.rangeSelectionMode()).toBe('drag');
   });
+
+  it('starts a new turn after markTurnBreak even without a time gap', () => {
+    service.appendWords([{ text: 'before', start: 0, end: 1, speaker: 0 }]);
+    service.markTurnBreak();
+    service.appendWords([{ text: 'after', start: 1, end: 2, speaker: 0 }]);
+
+    expect(service.turns().length).toBe(2);
+    expect(service.turns()[0].words.map((w) => w.text)).toEqual(['before']);
+    expect(service.turns()[1].words.map((w) => w.text)).toEqual(['after']);
+
+    // Following words stay in the resumed turn.
+    service.appendWords([{ text: 'more', start: 2.1, end: 3, speaker: 0 }]);
+    expect(service.turns().length).toBe(2);
+    expect(service.turns()[1].words.map((w) => w.text)).toEqual(['after', 'more']);
+  });
 });

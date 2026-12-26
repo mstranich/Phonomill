@@ -98,9 +98,13 @@ function validLimits(limits: CueLimits): boolean {
               <option value="tab:">Tab or window</option>
             </select>
             @if (speech.recording()) {
+              <button type="button" class="btn" (click)="speech.pauseLive()">Pause</button>
               <button type="button" class="btn stop record" (click)="speech.stopLive()">
                 Stop
               </button>
+            } @else if (speech.paused()) {
+              <button type="button" class="btn primary" (click)="resumeLive()">Resume</button>
+              <button type="button" class="btn" (click)="speech.stopLive()">Stop</button>
             } @else {
               <button
                 type="button"
@@ -114,6 +118,9 @@ function validLimits(limits: CueLimits): boolean {
             <h1 class="clock" aria-label="Recording time">
               {{ formatClock(speech.elapsedSeconds()) }}
             </h1>
+            @if (speech.paused()) {
+              <span class="paused-badge" role="status">Paused</span>
+            }
             @if (speech.recording()) {
               <span
                 class="level"
@@ -1897,6 +1904,16 @@ function validLimits(limits: CueLimits): boolean {
       font-size: 24px;
       font-weight: 650;
     }
+    .paused-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--tape-soft);
+      color: var(--tape);
+      font-size: 13px;
+      font-weight: 600;
+    }
     @media (max-width: 860px) {
       .stage {
         flex-direction: column;
@@ -2777,6 +2794,10 @@ export class EditorComponent implements OnInit {
 
   protected startLive(): void {
     void this.speech.startLive(this.liveSource(), this.selectedDeviceId() || undefined);
+  }
+
+  protected resumeLive(): void {
+    void this.speech.resumeLive(this.liveSource(), this.selectedDeviceId() || undefined);
   }
 
   protected async keepLiveRecording(): Promise<void> {

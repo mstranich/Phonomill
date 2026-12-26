@@ -45,6 +45,8 @@ export interface TranscriptWord {
   inherited?: boolean;
   /** True when the user manually assigned or merged this word's speaker. */
   manualSpeaker?: boolean;
+  /** True when this word begins a new paragraph/segment (e.g. after resuming a paused recording). */
+  paragraphBreak?: boolean;
 }
 
 export interface CompletedBlock {
@@ -158,6 +160,7 @@ export class MediaSessionService {
   private activeDiarizer: Diarizer | null = null;
   private speakerUndoStack: Array<{ words: TranscriptWord[]; speakers: string[]; label: string }> =
     [];
+  private pendingTurnBreak = false;
   private rangeUndoStack: Array<{
     words: TranscriptWord[];
     completedBlocks: CompletedBlock[];
@@ -237,7 +240,7 @@ export class MediaSessionService {
     const result: TranscriptTurn[] = [];
     for (const w of list) {
       const prev = result[result.length - 1];
-      if (!prev || prev.speaker !== w.speaker || w.start - prev.end > 1.8) {
+      if (!prev || w.paragraphBreak || prev.speaker !== w.speaker || w.start - prev.end > 1.8) {
         result.push({
           id: result.length,
           speaker: w.speaker,
@@ -523,6 +526,7 @@ export class MediaSessionService {
     this.completedBlocks.set([]);
     this.knownModels.set({});
     this.projectModel.set(null);
+    this.pendingTurnBreak = false;
     this.setDiarizer(null);
     this.speakerUndoStack = [];
     this.rangeUndoStack = [];
@@ -813,6 +817,17 @@ export class MediaSessionService {
     this.appendWords(newWords);
   }
 
+  markTurnBreak(): void {
+    this.pendingTurnBreak = true;
+  }
+
+  pausePlayback(): void {
+    if (this.audioEl && !this.audioEl.paused) {
+      this.audioEl.pause();
+    }
+    this.playing.set(false);
+  }
+
   appendWords(
     newWords: Array<{ text: string; start: number; end: number; speaker?: number }>,
   ): void {
@@ -832,6 +847,10 @@ export class MediaSessionService {
             speaker: w.speaker ?? 0,
           };
         });
+      if (added.length > 0 && this.pendingTurnBreak) {
+        added[0].paragraphBreak = true;
+        this.pendingTurnBreak = false;
+      }
       return added.length > 0 ? [...existing, ...added] : existing;
     });
     if (maxEnd > this.duration()) {

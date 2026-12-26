@@ -9,7 +9,13 @@ import { PackageClient } from './package-client.service';
 import { ProjectModel } from './project-sync.service';
 import { LiveRecordingStore } from './live-recording-store.service';
 
-export type SpeechState = 'idle' | 'connecting' | 'transcribing' | 'recording' | 'finalizing';
+export type SpeechState =
+  | 'idle'
+  | 'connecting'
+  | 'transcribing'
+  | 'recording'
+  | 'paused'
+  | 'finalizing';
 export type LiveSource = 'mic' | 'tab';
 
 interface ServerEvent {
@@ -52,8 +58,9 @@ export class SpeechSessionService {
   readonly inputLevel = signal(0);
   readonly audioInputs = signal<Array<{ deviceId: string; label: string }>>([]);
 
-  readonly busy = computed(() => this.state() !== 'idle');
+  readonly busy = computed(() => this.state() !== 'idle' && this.state() !== 'paused');
   readonly recording = computed(() => this.state() === 'recording');
+  readonly paused = computed(() => this.state() === 'paused');
 
   async refreshAudioInputs(): Promise<void> {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
@@ -94,6 +101,9 @@ export class SpeechSessionService {
   private liveDiarizer: Diarizer | null = null;
   private liveSamplesCount = 0;
   private livePeakTimer: ReturnType<typeof setInterval> | null = null;
+  private liveBaseOffsetSec = 0;
+  private liveBaseElapsedSec = 0;
+  private pausing = false;
 
   private canDiarize(): boolean {
     if (!this.session.speakersEnabled()) return false;
@@ -322,6 +332,9 @@ export class SpeechSessionService {
     this.session.waveformPeaks.set(null);
     this.livePcmChunks = [];
     this.liveSamplesCount = 0;
+    this.liveBaseOffsetSec = 0;
+    this.liveBaseElapsedSec = 0;
+    this.pausing = false;
     this.liveDiarizer = this.canDiarize()
       ? new Diarizer(
           (slice) => this.langClient.embedVoice(slice),
@@ -336,6 +349,37 @@ export class SpeechSessionService {
     this.cancelled = false;
     this.state.set('connecting');
 
+    await this.connectLiveStream(seq, source, deviceId, false);
+  }
+
+  async resumeLive(source: LiveSource = 'mic', deviceId?: string): Promise<void> {
+    if (this.state() !== 'paused') return;
+    this.session.pausePlayback();
+    this.session.markTurnBreak();
+    const seq = ++this.jobSeq;
+    this.pausing = false;
+    this.liveBaseOffsetSec = this.liveSamplesCount / TARGET_RATE;
+    this.liveBaseElapsedSec = Math.max(this.elapsedSeconds(), Math.floor(this.liveBaseOffsetSec));
+    this.finalizePromise = new Promise<void>((resolve) => {
+      this.resolveFinalize = resolve;
+    });
+    this.error.set(null);
+    this.tentativeText.set('');
+    this.inputLevel.set(0);
+    this.cancelled = false;
+    this.state.set('connecting');
+
+    await this.connectLiveStream(seq, source, deviceId, true);
+  }
+
+  private async connectLiveStream(
+    seq: number,
+    source: LiveSource,
+    deviceId: string | undefined,
+    isResume: boolean,
+  ): Promise<void> {
+    const opts = this.engine.activeSpeechOptions();
+    const fallbackState: SpeechState = isResume ? 'paused' : 'idle';
     let stream: MediaStream;
     try {
       if (source === 'tab') {
@@ -350,7 +394,7 @@ export class SpeechSessionService {
       this.error.set(
         `Capture permission denied or unavailable: ${err instanceof Error ? err.message : source}`,
       );
-      this.state.set('idle');
+      this.state.set(fallbackState);
       return;
     }
 
@@ -363,7 +407,7 @@ export class SpeechSessionService {
     if (audioTracks.length === 0) {
       stream.getTracks().forEach((t) => t.stop());
       this.error.set('Selected source has no audio track.');
-      this.state.set('idle');
+      this.state.set(fallbackState);
       return;
     }
 
@@ -400,7 +444,11 @@ export class SpeechSessionService {
           seq === this.jobSeq &&
           (this.state() === 'recording' || this.state() === 'finalizing')
         ) {
-          void this.finalizeLiveRecording(false);
+          if (this.pausing) {
+            void this.finishPause();
+          } else {
+            void this.finalizeLiveRecording(false);
+          }
         }
       };
 
@@ -427,7 +475,7 @@ export class SpeechSessionService {
       void this.refreshAudioInputs();
       const startedAt = Date.now();
       this.elapsedTimer = setInterval(() => {
-        const elapsed = (Date.now() - startedAt) / 1000;
+        const elapsed = this.liveBaseElapsedSec + (Date.now() - startedAt) / 1000;
         this.elapsedSeconds.set(Math.floor(elapsed));
         if (this.liveSamplesCount > 0) {
           const recDur = this.liveSamplesCount / TARGET_RATE;
@@ -450,18 +498,40 @@ export class SpeechSessionService {
         this.cleanupCapture();
         this.cleanupSocket();
         this.error.set(err instanceof Error ? err.message : 'Could not start live dictation');
-        this.state.set('idle');
+        this.state.set(fallbackState);
       }
     }
   }
 
+  async pauseLive(): Promise<void> {
+    if (this.state() !== 'recording') return;
+    this.pausing = true;
+    this.state.set('finalizing');
+    this.cleanupCapture();
+    this.liveBaseElapsedSec = this.elapsedSeconds();
+    this.liveBaseOffsetSec = this.liveSamplesCount / TARGET_RATE;
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type: 'end' }));
+      if (this.finalizePromise) {
+        await this.finalizePromise;
+      }
+    } else {
+      await this.finishPause();
+    }
+  }
+
   async stopLive(): Promise<void> {
+    if (this.state() === 'paused') {
+      await this.finalizeLiveRecording(true);
+      return;
+    }
     if (this.state() !== 'recording') {
       if (this.state() === 'finalizing' && this.finalizePromise) {
         await this.finalizePromise;
       }
       return;
     }
+    this.pausing = false;
     this.state.set('finalizing');
     this.cleanupCapture();
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
@@ -489,6 +559,9 @@ export class SpeechSessionService {
     }
     this.cleanupSocket();
     this.tentativeText.set('');
+    this.pausing = false;
+    this.liveBaseOffsetSec = 0;
+    this.liveBaseElapsedSec = 0;
     this.rangeBusy.set(false);
     this.rangeProgress.set(0);
     if (
@@ -518,7 +591,7 @@ export class SpeechSessionService {
       }
     } else if (msg.type === 'final') {
       this.tentativeText.set('');
-      const words = this.extractWords(msg, 0);
+      const words = this.extractWords(msg, this.liveBaseOffsetSec);
       const docId = this.activeDocId;
       const diarizer = this.liveDiarizer;
       if (msg.latencyMs && msg.latencyMs > 0) {
@@ -548,12 +621,68 @@ export class SpeechSessionService {
     } else if (msg.type === 'error') {
       this.error.set(msg.message ?? 'Live transcription error');
     } else if (msg.type === 'done' || msg.type === 'cancelled') {
-      void this.finalizeLiveRecording(msg.type === 'done');
+      if (this.pausing) {
+        void this.finishPause();
+      } else {
+        void this.finalizeLiveRecording(msg.type === 'done');
+      }
     }
+  }
+
+  private async finishPause(): Promise<void> {
+    if (this.state() === 'paused' && !this.resolveFinalize) return;
+    this.pausing = false;
+    this.tentativeText.set('');
+    this.cleanupCapture();
+    this.cleanupSocket();
+
+    let wavBlob: Blob | undefined;
+    if (this.livePcmChunks.length > 0) {
+      const totalLen = this.livePcmChunks.reduce((sum, c) => sum + c.length, 0);
+      const merged = new Float32Array(totalLen);
+      let pos = 0;
+      for (const chunk of this.livePcmChunks) {
+        merged.set(chunk, pos);
+        pos += chunk.length;
+      }
+      wavBlob = encodeWav16k(merged, TARGET_RATE);
+      this.session.attachRecordedAudio(wavBlob, merged);
+    }
+
+    if (
+      this.activeSaveKey &&
+      (this.session.words().length > 0 || Boolean(wavBlob)) &&
+      this.session.documentId() === this.activeDocId
+    ) {
+      const peaksArr = this.session.waveformPeaks();
+      const peaks = peaksArr ? Array.from(peaksArr, (v) => Math.round(v * 1000) / 1000) : undefined;
+      await this.liveStore.saveRecording(
+        {
+          key: this.activeSaveKey,
+          name: this.session.mediaName() ?? 'Live recording',
+          model: this.activeModel,
+          complete: false,
+          durationSec: this.session.duration(),
+          undecidedLive: true,
+        },
+        this.session.words(),
+        this.session.speakers(),
+        { ...(wavBlob ? { audioBlob: wavBlob } : {}), ...(peaks ? { peaks } : {}) },
+      );
+    }
+
+    this.state.set('paused');
+    const done = this.resolveFinalize;
+    this.resolveFinalize = null;
+    this.finalizePromise = null;
+    done?.();
   }
 
   private async finalizeLiveRecording(complete: boolean): Promise<void> {
     if (this.state() === 'idle' && !this.resolveFinalize) return;
+    this.pausing = false;
+    this.liveBaseOffsetSec = 0;
+    this.liveBaseElapsedSec = 0;
     this.tentativeText.set('');
     this.cleanupCapture();
     this.cleanupSocket();
