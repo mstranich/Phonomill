@@ -7,6 +7,8 @@ attribute of the js_api object, so everything else is prefixed with an
 underscore to keep it out of the JavaScript surface.
 """
 
+import base64
+import json
 import os
 import tempfile
 import threading
@@ -15,7 +17,7 @@ import webbrowser
 from pathlib import Path, PureWindowsPath
 from urllib.parse import urlsplit
 
-from . import batch
+from . import batch, projects, recent
 from .media import AUDIO, VIDEO, refs
 from .tray import ICON_PATH, TrayController
 
@@ -132,7 +134,9 @@ class Bridge:
             return None
         path = result[0] if isinstance(result, (list, tuple)) else result
         self._media_dir = str(Path(path).parent)
-        return refs.register(path)
+        info = refs.register(path)
+        recent.recent_store.record(path)
+        return info
 
     def _pick(self, dialog_type, allow_multiple=False):
         result = self._window.create_file_dialog(
@@ -213,6 +217,44 @@ class Bridge:
         self._write(path, content)
         return True
 
+    def save_binary(self, filename, base64_data, project_json=None):
+        self._desktop_origin()
+        import webview
+
+        base = PureWindowsPath(filename).name
+        if not base:
+            return None
+        suffix = PureWindowsPath(base).suffix[1:]
+        kind = (f"{suffix.upper()} (*.{suffix})",) if suffix.isalnum() else ()
+        result = self._window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=self._media_dir or "",
+            save_filename=base,
+            file_types=(*kind, "All files (*.*)"),
+        )
+        if not result:
+            return None
+        path_str = result[0] if isinstance(result, (list, tuple)) else result
+        target = Path(path_str)
+        data = base64.b64decode(base64_data)
+        self._write_bytes(target, data)
+        self._media_dir = str(target.parent)
+        if project_json:
+            body = json.loads(project_json)
+            proj_path = projects.project_path(target)
+            doc = projects.build(body, target, 1)
+            projects.save(proj_path, doc)
+            recent.recent_store.record(
+                target,
+                project_path=proj_path,
+                duration_sec=doc.get("duration"),
+                complete=doc.get("complete"),
+                speaker_count=len(doc.get("speakers") or []) or 1,
+            )
+        else:
+            recent.recent_store.record(target)
+        return refs.register(target)
+
     def release(self, ref):
         self._desktop_origin()
         refs.revoke(ref)
@@ -239,6 +281,76 @@ class Bridge:
         except OSError:
             os.unlink(tmp)
             raise
+
+    def _write_bytes(self, path, data):
+        path = Path(path)
+        fd, tmp = tempfile.mkstemp(dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            os.replace(tmp, path)
+        except OSError:
+            os.unlink(tmp)
+            raise
+
+
+def _attach_webview2_permissions(window, expected_url):
+    """Auto-allow microphone permission for Earforge's own origin in WebView2."""
+    if os.name != "nt":
+        return
+    expected = urlsplit(expected_url)
+    hooked = {"done": False}
+
+    def _on_permission(sender, args):
+        try:
+            req = urlsplit(str(args.Uri or ""))
+            if req.scheme != expected.scheme or req.netloc != expected.netloc:
+                return
+            kind = str(getattr(args, "PermissionKind", "")).split(".")[-1]
+            if kind != "Microphone":
+                return
+            from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState
+
+            try:
+                args.State = CoreWebView2PermissionState.Allow
+            except AttributeError:
+                args.set_State(CoreWebView2PermissionState.Allow)
+            args.Handled = True
+        except Exception as exc:
+            print(f"[desktop] microphone permission handler failed: {exc}", flush=True)
+
+    def _hook_ui():
+        if hooked["done"]:
+            return
+        try:
+            native = getattr(window, "native", None)
+            browser = getattr(native, "browser", None) or getattr(native, "webview", None)
+            webview_ctrl = getattr(browser, "webview", browser)
+            core = getattr(webview_ctrl, "CoreWebView2", None)
+            if core is not None:
+                core.PermissionRequested += _on_permission
+                hooked["done"] = True
+        except Exception as exc:
+            print(f"[desktop] could not attach PermissionRequested: {exc}", flush=True)
+
+    def _hook():
+        try:
+            native = getattr(window, "native", None)
+            if native is not None and hasattr(native, "Invoke"):
+                from System import Action
+
+                native.Invoke(Action(_hook_ui))
+            else:
+                _hook_ui()
+        except Exception as exc:
+            print(f"[desktop] could not marshal PermissionRequested hook: {exc}", flush=True)
+
+    events = getattr(window, "events", None)
+    if events is not None:
+        if hasattr(events, "shown"):
+            events.shown += _hook
+        if hasattr(events, "loaded"):
+            events.loaded += _hook
 
 
 def run(server, sockets, url, storage, start_hidden=False):
@@ -270,6 +382,7 @@ def run(server, sockets, url, storage, start_hidden=False):
     closer = WindowCloser(bridge._window)
     bridge._on_minimize = bridge._window.hide
     bridge._on_quit = closer.quit
+    _attach_webview2_permissions(bridge._window, url)
     events = getattr(bridge._window, "events", None)
     if events is not None:
         events.closing += closer.on_closing

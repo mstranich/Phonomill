@@ -6,6 +6,8 @@ import {
   CaptureCapabilities,
   OpenedMedia,
   PlatformAdapter,
+  ReferenceMedia,
+  SaveBinaryRequest,
   SaveRequest,
 } from './platform.tokens';
 
@@ -20,6 +22,11 @@ interface MediaRef {
 interface NativeBridge {
   open_media(): Promise<MediaRef | null>;
   save(filename: string, content: string): Promise<boolean>;
+  save_binary(
+    filename: string,
+    base64Data: string,
+    projectJson?: string | null,
+  ): Promise<MediaRef | null>;
   release(ref: string): Promise<unknown>;
   add_to_batch(options?: BatchAddOptions): Promise<BatchAdded[] | null>;
   add_folder_to_batch(options?: BatchAddOptions): Promise<BatchAdded[] | null>;
@@ -77,6 +84,38 @@ export class DesktopPlatformAdapter implements PlatformAdapter {
       return await bridge.save(request.filename, request.content);
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : 'Could not save the file.');
+    }
+  }
+
+  async saveBinary(request: SaveBinaryRequest): Promise<ReferenceMedia | boolean | null> {
+    const bridge = await this.resolveBridge();
+    if (!bridge) return this.browser.saveBinary(request);
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        const comma = result.indexOf(',');
+        resolve(comma >= 0 ? result.slice(comma + 1) : result);
+      };
+      reader.onerror = () => reject(new Error('Could not read the audio data.'));
+      reader.readAsDataURL(request.blob);
+    });
+    try {
+      const media = await bridge.save_binary(request.filename, base64, request.projectJson ?? null);
+      if (!media) return null;
+      return {
+        source: 'reference',
+        name: media.name,
+        ref: media.ref,
+        url: media.url,
+        size: media.size,
+        video: media.video,
+        release: () => {
+          void bridge.release(media.ref).catch(() => {});
+        },
+      };
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : 'Could not save the audio file.');
     }
   }
 

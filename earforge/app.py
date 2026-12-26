@@ -23,7 +23,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import autostart, batch, catalog, online, projects, service, streaming, transcriptions, watch
+from . import autostart, batch, catalog, online, projects, recent, service, streaming, transcriptions, watch
 from .bergamot import Translator
 from .catalog import ROOT
 from .media import Expired, refs
@@ -244,6 +244,13 @@ async def put_project(ref: str, request: Request):
             media = refs.resolve(ref)
             doc = projects.build(body, media, current + 1)
             projects.save(path, doc)
+            recent.recent_store.record(
+                media,
+                project_path=path,
+                duration_sec=doc.get("duration"),
+                complete=doc.get("complete"),
+                speaker_count=len(doc.get("speakers") or []) or 1,
+            )
             return doc
 
     return await run_in_threadpool(commit)
@@ -256,6 +263,86 @@ def _stored_revision(path: Path) -> int:
         return projects.load(path)["revision"]
     except projects.ProjectError:
         return -1
+
+
+def _require_same_origin(request: Request) -> None:
+    if not same_origin(request):
+        raise HTTPException(403)
+    site = request.headers.get("sec-fetch-site")
+    if site is not None and site not in ("same-origin", "none"):
+        raise HTTPException(403)
+
+
+@app.get("/api/recent")
+def list_recent(request: Request):
+    _require_same_origin(request)
+    return {"items": recent.recent_store.list_items()}
+
+
+@app.post("/api/recent/{item_id}/open")
+def open_recent(item_id: str, request: Request):
+    _require_same_origin(request)
+    entry = recent.recent_store.get_entry(item_id)
+    if entry is None:
+        raise HTTPException(404, "Recent entry not found")
+    media_path = Path(entry.get("mediaPath") or "")
+    if not media_path.is_file():
+        raise HTTPException(404, "Media file not found on disk")
+    info = refs.register(media_path)
+    recent.recent_store.record(media_path)
+    return info
+
+
+@app.get("/api/recent/{item_id}/project")
+def get_recent_project(item_id: str, request: Request):
+    _require_same_origin(request)
+    entry = recent.recent_store.get_entry(item_id)
+    if entry is None:
+        raise HTTPException(404, "Recent entry not found")
+    project_path_str = entry.get("projectPath")
+    if project_path_str:
+        path = Path(project_path_str)
+    else:
+        media_path = entry.get("mediaPath") or ""
+        if not media_path:
+            raise HTTPException(404, "Project file not found")
+        path = projects.project_path(Path(media_path))
+    if not path.is_file():
+        raise HTTPException(404, "Project file not found")
+    try:
+        return projects.load(path)
+    except projects.ProjectError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/api/recent/{item_id}/relocate")
+async def relocate_recent(item_id: str, request: Request):
+    _require_same_origin(request)
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    ref = body.get("ref") if isinstance(body, dict) else None
+    if not isinstance(ref, str) or not ref:
+        raise HTTPException(422, "ref must be a non-empty string")
+    try:
+        new_media = refs.resolve(ref)
+    except KeyError:
+        raise HTTPException(404, "Media reference not found")
+    except Expired:
+        raise HTTPException(410, "Media reference expired")
+    updated = recent.recent_store.relocate(item_id, new_media, projects.project_path(new_media))
+    if updated is None:
+        raise HTTPException(404, "Recent entry not found")
+    return updated
+
+
+@app.delete("/api/recent/{item_id}")
+def delete_recent(item_id: str, request: Request):
+    _require_same_origin(request)
+    if not recent.recent_store.remove(item_id):
+        raise HTTPException(404, "Recent entry not found")
+    return {"removed": True}
 
 
 _BATCH_ACTIONS = ("pause", "resume", "cancel", "retry", "remove", "replace")

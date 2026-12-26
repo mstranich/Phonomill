@@ -204,7 +204,13 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
           <div>
             <b>Recordings</b>
             <small>
-              Stored in this browser ({{ store.recordings().length }} items, {{ storageMb() }} MB).
+              @if (platform.target === 'desktop') {
+                Stored on this computer ({{ store.recordings().length }} items, {{ storageMb() }}
+                MB).
+              } @else {
+                Stored in this browser ({{ store.recordings().length }} items, {{ storageMb() }}
+                MB).
+              }
             </small>
           </div>
           <button
@@ -216,13 +222,15 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
             Clear
           </button>
         </div>
-        <div class="field">
-          <div>
-            <b>Authorized folders</b>
-            <small>The browser can open and save only inside them. Not available yet.</small>
+        @if (platform.target !== 'desktop') {
+          <div class="field">
+            <div>
+              <b>Authorized folders</b>
+              <small>The browser can open and save only inside them. Not available yet.</small>
+            </div>
+            <button type="button" class="btn" disabled>Manage</button>
           </div>
-          <button type="button" class="btn" disabled>Manage</button>
-        </div>
+        }
         <div class="field">
           <div>
             <b>Downloads</b>
@@ -635,9 +643,10 @@ export class SettingsComponent implements OnInit {
   }
 
   protected async clearStorage(): Promise<void> {
+    const where = this.platform.target === 'desktop' ? 'on this computer' : 'in this browser';
     if (
       typeof window !== 'undefined' &&
-      !window.confirm('Delete all saved transcripts and recordings in this browser?')
+      !window.confirm(`Delete all saved transcripts and recordings ${where}?`)
     ) {
       return;
     }

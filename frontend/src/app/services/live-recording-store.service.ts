@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { ProjectCue } from './project-sync.service';
 
 export interface LiveRecordingWord {
   readonly id: number;
@@ -27,6 +28,7 @@ export interface LiveRecordingDoc extends LiveRecordingMeta {
   speakers: string[];
   audioBlob?: Blob;
   peaks?: number[];
+  cues?: ProjectCue[];
 }
 
 const DB_NAME = 'earforge-live';
@@ -77,6 +79,7 @@ export class LiveRecordingStore {
     opts?: {
       audioBlob?: Blob;
       peaks?: number[];
+      cues?: ProjectCue[];
     },
   ): Promise<void> {
     if (typeof indexedDB === 'undefined') return;
@@ -123,6 +126,7 @@ export class LiveRecordingStore {
               speakers: [...speakers],
               ...(audioBlob ? { audioBlob } : {}),
               ...(peaks ? { peaks } : {}),
+              ...(opts?.cues ?? existing?.cues ? { cues: opts?.cues ?? existing?.cues } : {}),
             };
             store.put(doc);
           };
@@ -138,6 +142,59 @@ export class LiveRecordingStore {
         };
       } catch (err) {
         this.error.set(err instanceof Error ? err.message : 'Failed to save live recording.');
+        resolve();
+      }
+    });
+    void this.refresh();
+  }
+
+  async updateCues(key: string, cues: ProjectCue[]): Promise<void> {
+    if (typeof indexedDB === 'undefined') return;
+    await new Promise<void>((resolve) => {
+      try {
+        const req = this.openDb();
+        req.onerror = () => resolve();
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction([STORE], 'readwrite');
+          const store = tx.objectStore(STORE);
+          const getReq = store.get(key);
+          getReq.onsuccess = () => {
+            const existing = getReq.result as LiveRecordingDoc | undefined;
+            if (!existing) return;
+            store.put({ ...existing, cues });
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        };
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  async renameRecording(key: string, name: string): Promise<void> {
+    if (typeof indexedDB === 'undefined') return;
+    await new Promise<void>((resolve) => {
+      try {
+        const req = this.openDb();
+        req.onerror = () => resolve();
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction([STORE], 'readwrite');
+          const store = tx.objectStore(STORE);
+          const getReq = store.get(key);
+          getReq.onsuccess = () => {
+            const existing = getReq.result as LiveRecordingDoc | undefined;
+            if (!existing) return;
+            store.put({ ...existing, name });
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        };
+      } catch {
         resolve();
       }
     });

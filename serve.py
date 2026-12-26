@@ -49,10 +49,16 @@ def main():
 
     with socket.socket() as listener:
         if desktop_mode:
-            # Desktop uses an internal ephemeral loopback port; the public API
-            # listener (default 8232) is managed in-place inside the same process.
-            listener.bind(("127.0.0.1", 0))
+            # Prefer a stable loopback port so WebView2 keeps the same origin
+            # and remembers microphone permissions across restarts.
             bind_host = "127.0.0.1"
+            for port in (*range(18232, 18242), 0):
+                try:
+                    listener.bind((bind_host, port))
+                    break
+                except OSError:
+                    if port == 0:
+                        raise
         else:
             preferred = args.port if args.port is not None else int(settings_store.get()["port"])
             ports = [preferred] if args.port is not None else [preferred, *range(8232, 8242)]

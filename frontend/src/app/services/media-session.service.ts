@@ -107,6 +107,14 @@ export class MediaSessionService {
         revision: 0,
       });
     });
+
+    effect(() => {
+      const mode = this.mode();
+      const key = this.activeKey();
+      const cues = this.editedCues();
+      if (mode !== 'saved' || !key || !cues) return;
+      void this.liveStore.updateCues(key, cues.map(toProjectCue));
+    });
   }
 
   readonly documentId = signal(0);
@@ -348,6 +356,7 @@ export class MediaSessionService {
     completedBlocks?: CompletedBlock[],
     durationSec?: number,
     undecidedLive = false,
+    cues?: ProjectCue[],
   ): void {
     this.stopAudioElement();
     this.releaseDocument();
@@ -367,7 +376,9 @@ export class MediaSessionService {
     this.words.set(words.map((w, i) => ({ ...w, id: i })));
     this.completedBlocks.set(completedBlocks ? [...completedBlocks] : []);
     this.speakers.set(speakers.length > 0 ? [...speakers] : ['Speaker 1']);
-    this.editedCues.set(null);
+    this.editedCues.set(
+      cues && cues.length > 0 ? validCueEdits(cues, words.length) : null,
+    );
     const maxEnd = words.reduce((m, w) => Math.max(m, w.end), 0);
     this.duration.set(durationSec && durationSec > maxEnd ? durationSec : maxEnd);
     if (audioBlob) {
@@ -380,9 +391,14 @@ export class MediaSessionService {
   }
 
   openLiveSession(label?: string): void {
-    const defaultLabel =
-      label ??
-      `Recording ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+    const now = new Date();
+    const datePart = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const timePart = now.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const defaultLabel = label ?? `Recording ${datePart}, ${timePart}`;
     this.stopAudioElement();
     this.releaseDocument();
     this.engine.rightNotice.set('');
@@ -407,6 +423,16 @@ export class MediaSessionService {
     this.editedCues.set(null);
   }
 
+  async renameCurrent(name: string): Promise<void> {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    this.mediaName.set(trimmed);
+    const key = this.activeKey();
+    if (key) {
+      await this.liveStore.renameRecording(key, trimmed);
+    }
+  }
+
   ensureSpeakerCount(count: number): void {
     if (count <= this.speakers().length) return;
     this.speakers.update((cur) => {
@@ -421,6 +447,8 @@ export class MediaSessionService {
   attachRecordedAudio(wavBlob: Blob, pcm: Float32Array): void {
     this.stopAudioElement();
     this.releaseDocument();
+    const base = (this.mediaName() || 'recording').replace(/\.[^.]+$/, '');
+    this.file.set(new File([wavBlob], `${base}.wav`, { type: wavBlob.type || 'audio/wav' }));
     const url = URL.createObjectURL(wavBlob);
     this.objectUrl.set(url);
     this.isVideo.set(false);

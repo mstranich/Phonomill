@@ -5,6 +5,7 @@ import { EngineClient } from '../services/engine-client.service';
 import { MediaSessionService } from '../services/media-session.service';
 import { PackageClient } from '../services/package-client.service';
 import { LiveRecordingMeta, LiveRecordingStore } from '../services/live-recording-store.service';
+import { RecentItem, RecentStoreService } from '../services/recent-store.service';
 import { SpeechSessionService } from '../services/speech-session.service';
 
 @Component({
@@ -79,6 +80,13 @@ import { SpeechSessionService } from '../services/speech-session.service';
         </section>
       }
 
+      @if (recentStore.error()) {
+        <section class="card pad alert row" role="alert">
+          <span class="err fill">{{ recentStore.error() }}</span>
+          <button type="button" class="btn" (click)="recentStore.error.set(null)">Dismiss</button>
+        </section>
+      }
+
       @if (undecidedRecording(); as rec) {
         <section class="card pad row">
           <div class="fill">
@@ -94,7 +102,7 @@ import { SpeechSessionService } from '../services/speech-session.service';
         </section>
       }
 
-      @if (savedRecordings().length > 0) {
+      @if (platform.target !== 'desktop' && savedRecordings().length > 0) {
         <section class="card">
           <div class="row pad">
             <h2 class="fill">Saved live recordings</h2>
@@ -149,24 +157,36 @@ import { SpeechSessionService } from '../services/speech-session.service';
               </tr>
             </thead>
             <tbody>
-              @for (item of recentProjects(); track item.key) {
+              @for (item of recentProjects(); track item.id) {
                 <tr>
-                  <td class="name">{{ item.name || item.key }}</td>
-                  <td>{{ formatLength(item.durationSec) }}</td>
-                  <td>{{ formatDate(item.savedAt) }}</td>
+                  <td class="name">{{ item.name }}</td>
+                  <td>{{ formatLength(item.durationSec ?? undefined) }}</td>
+                  <td>{{ formatDate(item.openedAt) }}</td>
                   <td>
-                    @if (!item.complete) {
-                      <b class="busy">{{ formatStoppedStatus(item) }}</b>
-                    } @else if ((item.speakerCount ?? 1) > 1) {
+                    @if (!item.mediaExists) {
+                      <b class="err">Missing file</b>
+                    } @else if (!item.complete) {
+                      <b class="busy">Stopped</b>
+                    } @else if (item.speakerCount > 1) {
                       Speakers to review
                     } @else {
                       Complete
                     }
                   </td>
-                  <td>
-                    <button type="button" class="btn" (click)="openSaved(item)">
-                      {{ item.complete ? 'Open' : 'Resume' }}
-                    </button>
+                  <td class="row">
+                    @if (item.mediaExists) {
+                      <button type="button" class="btn" (click)="openRecent(item)">
+                        {{ item.complete ? 'Open' : 'Resume' }}
+                      </button>
+                    } @else {
+                      <button type="button" class="btn" (click)="locateRecent(item)">Locate</button>
+                      @if (item.projectExists) {
+                        <button type="button" class="btn" (click)="openRecentTranscript(item)">
+                          Open transcript
+                        </button>
+                      }
+                    }
+                    <button type="button" class="btn" (click)="removeRecent(item)">Remove</button>
                   </td>
                 </tr>
               }
@@ -182,14 +202,17 @@ export class HomeComponent implements OnInit {
   protected readonly engine = inject(EngineClient);
   protected readonly packages = inject(PackageClient);
   protected readonly liveStore = inject(LiveRecordingStore);
+  protected readonly recentStore = inject(RecentStoreService);
   private readonly session = inject(MediaSessionService);
   private readonly speech = inject(SpeechSessionService);
   private readonly router = inject(Router);
   protected readonly lastOpened = signal<string | null>(null);
   protected readonly openError = signal<string | null>(null);
 
-  protected readonly hasRecent = computed(
-    () => this.liveStore.recordings().length > 0 || this.recentProjects().length > 0,
+  protected readonly hasRecent = computed(() =>
+    this.platform.target === 'desktop'
+      ? Boolean(this.undecidedRecording()) || this.recentProjects().length > 0
+      : this.liveStore.recordings().length > 0 || this.recentProjects().length > 0,
   );
   protected readonly gpuName = computed(() => this.engine.usage()?.gpu ?? null);
 
@@ -201,8 +224,8 @@ export class HomeComponent implements OnInit {
     this.liveStore.recordings().filter((t) => !t.undecidedLive),
   );
 
-  /** File recents are kept separate from live recordings (disk index planned in spec 019). */
-  protected readonly recentProjects = signal<LiveRecordingMeta[]>([]);
+  /** File and project recents stored on disk (local/desktop) or browser-only (remote). */
+  protected readonly recentProjects = this.recentStore.items;
 
   protected readonly nanoInfo = computed(() => this.packages.inventory()['q4'] ?? null);
   protected readonly nanoInstalled = computed(() => {
@@ -251,6 +274,7 @@ export class HomeComponent implements OnInit {
   ngOnInit(): void {
     void this.packages.refresh();
     void this.liveStore.refresh();
+    void this.recentStore.refresh();
   }
 
   private async prepareDocumentSwitch(): Promise<boolean> {
@@ -320,6 +344,75 @@ export class HomeComponent implements OnInit {
     await this.router.navigateByUrl('/editor');
   }
 
+  async openRecent(item: RecentItem): Promise<void> {
+    if (!(await this.prepareDocumentSwitch())) return;
+    const media = await this.recentStore.openMedia(item);
+    if (!media) return;
+    this.lastOpened.set(media.name);
+    this.session.openReference(media);
+    await this.router.navigateByUrl('/editor');
+  }
+
+  async locateRecent(item: RecentItem): Promise<void> {
+    let media: OpenedMedia | null;
+    try {
+      media = await this.platform.openMedia();
+    } catch (err) {
+      this.openError.set(err instanceof Error ? err.message : 'Could not open the file.');
+      return;
+    }
+    if (!media) return;
+    if (!(await this.prepareDocumentSwitch())) {
+      if (media.source === 'file') {
+        if (media.objectUrl) URL.revokeObjectURL(media.objectUrl);
+      } else if (media.source === 'reference') {
+        media.release();
+      }
+      return;
+    }
+    this.lastOpened.set(media.name);
+    if (media.source === 'reference') {
+      await this.recentStore.relocate(item, media.ref);
+      this.session.openReference(media);
+    } else if (media.source === 'folder-file') {
+      this.session.openFolderFile(media.file, media.id, media.store);
+    } else {
+      this.session.openLocalFile(media.file);
+      if (media.objectUrl) URL.revokeObjectURL(media.objectUrl);
+    }
+    await this.router.navigateByUrl('/editor');
+  }
+
+  async openRecentTranscript(item: RecentItem): Promise<void> {
+    if (!(await this.prepareDocumentSwitch())) return;
+    const doc = await this.recentStore.loadProject(item);
+    if (!doc) return;
+    const words = doc.words.map((w, idx) => ({
+      id: idx + 1,
+      text: w.text,
+      start: w.start,
+      end: w.end,
+      speaker: w.speaker,
+    }));
+    this.session.openSavedDocument(
+      `recent:${item.id}`,
+      doc.media.name || item.name,
+      words,
+      doc.speakers,
+      undefined,
+      undefined,
+      doc.complete,
+      undefined,
+      doc.duration,
+      false,
+    );
+    await this.router.navigateByUrl('/editor');
+  }
+
+  async removeRecent(item: RecentItem): Promise<void> {
+    await this.recentStore.remove(item);
+  }
+
   async openSaved(item: LiveRecordingMeta): Promise<void> {
     if (!(await this.prepareDocumentSwitch())) return;
     const detail = await this.liveStore.loadRecording(item.key);
@@ -335,6 +428,7 @@ export class HomeComponent implements OnInit {
       undefined,
       detail.durationSec,
       Boolean(detail.undecidedLive),
+      detail.cues,
     );
     await this.router.navigateByUrl('/editor');
   }
@@ -342,6 +436,47 @@ export class HomeComponent implements OnInit {
   async keepRecording(item: LiveRecordingMeta): Promise<void> {
     const doc = await this.liveStore.loadRecording(item.key);
     if (!doc) return;
+    if (this.platform.target === 'desktop' && doc.audioBlob && this.platform.saveBinary) {
+      const base = (doc.name || 'recording').replace(/\.[^.]+$/, '');
+      const t = doc.audioBlob.type.toLowerCase();
+      const ext = t.includes('wav')
+        ? 'wav'
+        : t.includes('ogg')
+          ? 'ogg'
+          : t.includes('mp4') || t.includes('m4a')
+            ? 'm4a'
+            : t.includes('mpeg') || t.includes('mp3')
+              ? 'mp3'
+              : 'webm';
+      const projectJson = JSON.stringify({
+        version: 1,
+        media: { name: `${base}.${ext}` },
+        duration: doc.durationSec ?? 0,
+        model: doc.model || 'q4',
+        models: [],
+        language: doc.language || 'auto',
+        words: doc.words.map((w) => ({
+          text: w.text,
+          start: w.start,
+          end: w.end,
+          speaker: w.speaker,
+        })),
+        speakers: [...doc.speakers],
+        completed: doc.complete ? [{ start: 0, end: doc.durationSec ?? 0 }] : [],
+        complete: doc.complete,
+        savedAt: Date.now(),
+        revision: 0,
+      });
+      const saved = await this.platform.saveBinary({
+        filename: `${base}.${ext}`,
+        blob: doc.audioBlob,
+        projectJson,
+      });
+      if (!saved) return;
+      await this.liveStore.deleteRecording(doc.key);
+      await this.recentStore.refresh();
+      return;
+    }
     await this.liveStore.saveRecording(
       {
         key: doc.key,

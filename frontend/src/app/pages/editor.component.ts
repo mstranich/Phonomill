@@ -201,17 +201,53 @@ function validLimits(limits: CueLimits): boolean {
               }
             </span>
           } @else {
-            <h1>{{ session.mediaName() }}</h1>
+            @if (editingTitle()) {
+              <input
+                type="text"
+                class="spk-rename-input"
+                aria-label="Recording name"
+                [value]="titleDraft()"
+                (input)="titleDraft.set($any($event.target).value)"
+                (keydown.enter)="commitTitleRename()"
+                (keydown.escape)="cancelTitleRename()"
+                (blur)="commitTitleRename()"
+              />
+            } @else if (
+              session.mode() === 'saved' ||
+              (session.mode() === 'live' && !speech.recording())
+            ) {
+              <h1
+                class="editable-title"
+                title="Click to rename"
+                (click)="startTitleRename()"
+              >
+                {{ session.mediaName() }}
+              </h1>
+            } @else {
+              <h1>{{ session.mediaName() }}</h1>
+            }
             <small>
               {{ formatDurationMeta(session.duration()) }}
               @if (session.isPartial() && session.words().length > 0) {
                 · {{ transcribedPercent() }}% transcribed
               }
+              @if (saveStatusLabel(); as status) {
+                · {{ status }}
+              }
             </small>
-            @if (!session.pendingLiveDecision()) {
+            @if (true) {
               <span class="fill"></span>
+              @if (session.mode() === 'saved') {
+                <button
+                  type="button"
+                  class="btn primary"
+                  [disabled]="!session.activeKey()"
+                  (click)="saveRecordingToDisk()"
+                >
+                  Save…
+                </button>
+              }
               @if (
-                session.mode() === 'file' &&
                 session.file() &&
                 !speech.busy() &&
                 !speech.error() &&
@@ -237,7 +273,6 @@ function validLimits(limits: CueLimits): boolean {
                   Retranscribe all
                 </button>
               } @else if (
-                session.mode() === 'file' &&
                 session.file() &&
                 !speech.busy() &&
                 session.words().length > 0
@@ -253,7 +288,6 @@ function validLimits(limits: CueLimits): boolean {
                 </button>
               }
               @if (
-                session.mode() === 'file' &&
                 session.file() &&
                 !speech.busy() &&
                 session.words().length === 0 &&
@@ -268,6 +302,7 @@ function validLimits(limits: CueLimits): boolean {
                   Transcribe
                 </button>
               }
+              @if (session.mode() !== 'saved') {
               <span class="menu-wrap">
                 <button
                   type="button"
@@ -339,6 +374,7 @@ function validLimits(limits: CueLimits): boolean {
                   </div>
                 }
               </span>
+              }
             }
           }
         </div>
@@ -348,7 +384,11 @@ function validLimits(limits: CueLimits): boolean {
             <div class="fill">
               <h2>Keep this recording?</h2>
               <small>
-                Save stores the audio and text in this browser. You can decide later from Home.
+                @if (platform.target === 'desktop') {
+                  Save lets you choose where to store the audio and transcript on this computer.
+                } @else {
+                  Save stores the audio and text in this browser. You can decide later from Home.
+                }
               </small>
             </div>
             <button type="button" class="btn" (click)="discardLiveRecording()">Discard</button>
@@ -648,7 +688,7 @@ function validLimits(limits: CueLimits): boolean {
           />
         </section>
 
-        @if (session.mode() !== 'live') {
+        @if (!speech.recording() && (session.mode() !== 'live' || session.objectUrl())) {
           <div class="row">
             <button
               type="button"
@@ -873,8 +913,18 @@ function validLimits(limits: CueLimits): boolean {
                     [disabled]="session.turns().length === 0"
                     (click)="exportJson()"
                   >
-                    Export JSON
+                    Export transcript JSON
                   </button>
+                  @if (session.mode() === 'live' || session.mode() === 'saved') {
+                    <button
+                      type="button"
+                      class="btn"
+                      [disabled]="!session.activeKey()"
+                      (click)="exportAudio()"
+                    >
+                      Save audio
+                    </button>
+                  }
                   <button
                     type="button"
                     class="btn"
@@ -887,10 +937,18 @@ function validLimits(limits: CueLimits): boolean {
               }
             </span>
 
-            <button type="button" class="btn" aria-label="Full screen" (click)="toggleFullscreen()">
+            <button
+              type="button"
+              class="btn"
+              aria-label="Full screen"
+              title="Toggle full screen"
+              [attr.aria-pressed]="fullscreen()"
+              (click)="toggleFullscreen()"
+            >
               <svg class="ico s" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
               </svg>
+              <span>{{ fullscreen() ? 'Exit' : 'Expand' }}</span>
             </button>
           </div>
 
@@ -1842,6 +1900,20 @@ export class EditorComponent implements OnInit {
   protected readonly selectedDeviceId = signal('');
   protected readonly copied = signal(false);
   protected readonly exportError = signal<string | null>(null);
+  protected readonly fullscreen = signal(false);
+  protected readonly editingTitle = signal(false);
+  protected readonly titleDraft = signal('');
+  protected readonly saveStatusLabel = computed(() => {
+    const mode = this.session.mode();
+    const sync = this.projects.status();
+    if (sync === 'saving') return 'Saving…';
+    if (sync === 'saved') return 'Saved';
+    if (sync === 'error') return 'Save failed';
+    if (sync === 'conflict') return 'Conflict';
+    if (mode === 'saved') return 'Saved in app';
+    if (mode === 'live' && this.session.pendingLiveDecision()) return 'Unsaved';
+    return null;
+  });
   protected readonly openMenu = signal<'options' | 'translate' | 'export' | 'speakers' | null>(
     null,
   );
@@ -2270,6 +2342,62 @@ export class EditorComponent implements OnInit {
     await this.saveExport(`${base}.srt`, this.session.buildSrt(), 'text/plain;charset=utf-8');
   }
 
+  protected startTitleRename(): void {
+    this.titleDraft.set(this.session.mediaName() ?? '');
+    this.editingTitle.set(true);
+  }
+
+  protected async commitTitleRename(): Promise<void> {
+    if (!this.editingTitle()) return;
+    const next = this.titleDraft().trim();
+    this.editingTitle.set(false);
+    if (next && next !== this.session.mediaName()) {
+      await this.session.renameCurrent(next);
+    }
+  }
+
+  protected cancelTitleRename(): void {
+    this.editingTitle.set(false);
+  }
+
+  protected async saveRecordingToDisk(): Promise<void> {
+    const key = this.session.activeKey();
+    const doc = key ? await this.liveStore.loadRecording(key) : null;
+    if (!doc?.audioBlob) {
+      await this.exportJson();
+      return;
+    }
+    const base = (this.session.mediaName() || doc.name || 'recording').replace(/\.[^.]+$/, '');
+    const ext = this.audioExtension(doc.audioBlob.type);
+    const projectJson = JSON.stringify({
+      version: 1,
+      media: { name: `${base}.${ext}` },
+      duration: doc.durationSec ?? this.session.duration(),
+      model: doc.model || this.engine.activeSpeechOptions().model,
+      models: [],
+      language: doc.language || this.session.language(),
+      words: doc.words.map((w) => ({
+        text: w.text,
+        start: w.start,
+        end: w.end,
+        speaker: w.speaker,
+      })),
+      speakers: [...doc.speakers],
+      completed: doc.complete
+        ? [{ start: 0, end: doc.durationSec ?? this.session.duration() }]
+        : [],
+      complete: doc.complete,
+      savedAt: Date.now(),
+      revision: 0,
+    });
+    const saved = await this.saveBinaryExport(`${base}.${ext}`, doc.audioBlob, projectJson);
+    if (saved && typeof saved === 'object' && saved.source === 'reference') {
+      if (key) await this.liveStore.deleteRecording(key);
+      this.session.pendingLiveDecision.set(false);
+      this.session.openReference(saved);
+    }
+  }
+
   protected async exportJson(): Promise<void> {
     this.openMenu.set(null);
     const base = (this.session.mediaName() ?? 'transcript').replace(/\.[^.]+$/, '');
@@ -2278,6 +2406,51 @@ export class EditorComponent implements OnInit {
       this.session.buildJson(),
       'application/json;charset=utf-8',
     );
+  }
+
+  protected async exportAudio(): Promise<void> {
+    this.openMenu.set(null);
+    const key = this.session.activeKey();
+    if (!key) return;
+    const doc = await this.liveStore.loadRecording(key);
+    if (!doc?.audioBlob) {
+      this.exportError.set('No audio is available to save for this recording.');
+      return;
+    }
+    const base = (doc.name || this.session.mediaName() || 'recording').replace(/\.[^.]+$/, '');
+    const ext = this.audioExtension(doc.audioBlob.type);
+    await this.saveBinaryExport(`${base}.${ext}`, doc.audioBlob);
+  }
+
+  private audioExtension(mimeType: string): string {
+    const t = mimeType.toLowerCase();
+    if (t.includes('wav')) return 'wav';
+    if (t.includes('ogg')) return 'ogg';
+    if (t.includes('mp4') || t.includes('m4a')) return 'm4a';
+    if (t.includes('mpeg') || t.includes('mp3')) return 'mp3';
+    return 'webm';
+  }
+
+  private async saveBinaryExport(
+    filename: string,
+    blob: Blob,
+    projectJson?: string,
+  ): Promise<import('../platform/platform.tokens').ReferenceMedia | boolean | null> {
+    try {
+      if (this.platform.saveBinary) {
+        return await this.platform.saveBinary({ filename, blob, projectJson });
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch (err) {
+      this.exportError.set(err instanceof Error ? err.message : 'Could not save the audio file.');
+      return null;
+    }
   }
 
   private async saveExport(filename: string, content: string, mimeType: string): Promise<void> {
@@ -2391,8 +2564,10 @@ export class EditorComponent implements OnInit {
     if (!el || typeof document === 'undefined') return;
     if (document.fullscreenElement) {
       void document.exitFullscreen();
+      this.fullscreen.set(false);
     } else {
       void el.requestFullscreen?.();
+      this.fullscreen.set(true);
     }
   }
 
@@ -2525,26 +2700,55 @@ export class EditorComponent implements OnInit {
 
   protected async keepLiveRecording(): Promise<void> {
     const key = this.session.activeKey();
+    const doc = key ? await this.liveStore.loadRecording(key) : null;
+    if (this.platform.target === 'desktop' && doc?.audioBlob) {
+      const base = (doc.name || this.session.mediaName() || 'recording').replace(/\.[^.]+$/, '');
+      const ext = this.audioExtension(doc.audioBlob.type);
+      const projectJson = JSON.stringify({
+        version: 1,
+        media: { name: `${base}.${ext}` },
+        duration: doc.durationSec ?? this.session.duration(),
+        model: doc.model || this.engine.activeSpeechOptions().model,
+        models: [],
+        language: doc.language || this.session.language(),
+        words: doc.words.map((w) => ({
+          text: w.text,
+          start: w.start,
+          end: w.end,
+          speaker: w.speaker,
+        })),
+        speakers: [...doc.speakers],
+        completed: doc.complete ? [{ start: 0, end: doc.durationSec ?? this.session.duration() }] : [],
+        complete: doc.complete,
+        savedAt: Date.now(),
+        revision: 0,
+      });
+      const saved = await this.saveBinaryExport(`${base}.${ext}`, doc.audioBlob, projectJson);
+      if (!saved) return;
+      if (typeof saved === 'object' && saved.source === 'reference') {
+        if (key) await this.liveStore.deleteRecording(key);
+        this.session.pendingLiveDecision.set(false);
+        this.session.openReference(saved);
+        return;
+      }
+    }
     this.session.pendingLiveDecision.set(false);
     this.session.mode.set('saved');
-    if (key) {
-      const doc = await this.liveStore.loadRecording(key);
-      if (doc) {
-        await this.liveStore.saveRecording(
-          {
-            key: doc.key,
-            name: doc.name,
-            model: doc.model,
-            language: doc.language,
-            complete: doc.complete,
-            durationSec: doc.durationSec,
-            undecidedLive: false,
-          },
-          doc.words,
-          doc.speakers,
-          { audioBlob: doc.audioBlob, peaks: doc.peaks },
-        );
-      }
+    if (doc) {
+      await this.liveStore.saveRecording(
+        {
+          key: doc.key,
+          name: doc.name,
+          model: doc.model,
+          language: doc.language,
+          complete: doc.complete,
+          durationSec: doc.durationSec,
+          undecidedLive: false,
+        },
+        doc.words,
+        doc.speakers,
+        { audioBlob: doc.audioBlob, peaks: doc.peaks },
+      );
     }
   }
 
@@ -2732,7 +2936,28 @@ export class EditorComponent implements OnInit {
         event.preventDefault();
         this.redoCue();
         return;
+      } else if (key === 's') {
+        event.preventDefault();
+        if (this.session.mode() === 'saved' || this.session.pendingLiveDecision()) {
+          void this.saveRecordingToDisk();
+        } else {
+          void this.projects.flush();
+        }
+        return;
       }
+    }
+    if (
+      event.key === ' ' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !(target && /^(BUTTON|A)$/.test(target.tagName)) &&
+      !this.speech.recording() &&
+      this.session.objectUrl()
+    ) {
+      event.preventDefault();
+      this.togglePlay();
+      return;
     }
     if (this.view() === 'tracks') {
       const clips = this.trackClips();

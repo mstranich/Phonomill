@@ -40,6 +40,12 @@ export interface SaveRequest {
   readonly mimeType: string;
 }
 
+export interface SaveBinaryRequest {
+  readonly filename: string;
+  readonly blob: Blob;
+  readonly projectJson?: string;
+}
+
 export interface BatchAdded {
   readonly id: string;
   readonly name: string;
@@ -57,6 +63,7 @@ export interface PlatformAdapter {
   openMedia(accept?: string): Promise<OpenedMedia | null>;
   getCaptureCapabilities(): Promise<CaptureCapabilities>;
   save(request: SaveRequest): Promise<boolean>;
+  saveBinary?(request: SaveBinaryRequest): Promise<ReferenceMedia | boolean | null>;
   addToBatch?(options?: BatchAddOptions): Promise<BatchAdded[] | null>;
   addFolderToBatch?(options?: BatchAddOptions): Promise<BatchAdded[] | null>;
   pickWatchFolder?(): Promise<string | null>;

@@ -1,6 +1,12 @@
 import { Injectable, inject } from '@angular/core';
 import { FsDirectoryHandle, FsFileHandle, LocalFolderService } from '../services/local-folder.service';
-import { CaptureCapabilities, OpenedMedia, PlatformAdapter, SaveRequest } from './platform.tokens';
+import {
+  CaptureCapabilities,
+  OpenedMedia,
+  PlatformAdapter,
+  SaveBinaryRequest,
+  SaveRequest,
+} from './platform.tokens';
 
 type SavePickerWindow = Window & {
   showSaveFilePicker?: (options?: {
@@ -50,6 +56,16 @@ export class BrowserPlatformAdapter implements PlatformAdapter {
       input.addEventListener('cancel', () => resolve(null));
       input.click();
     });
+  }
+
+  async saveBinary(request: SaveBinaryRequest): Promise<boolean> {
+    const url = URL.createObjectURL(request.blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = request.filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
   }
 
   async getCaptureCapabilities(): Promise<CaptureCapabilities> {
