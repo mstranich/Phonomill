@@ -126,4 +126,66 @@ describe('MediaSessionService', () => {
       URL.createObjectURL = createUrl;
     }
   });
+
+  it('replaces words in a range, keeps external edited cues and speakers, records model provenance, and supports undo', () => {
+    const modelA = { id: 'aaaa1111bbbb2222', key: 'q4', repo: 'r', revision: 'v1' };
+    const modelB = { id: 'cccc3333dddd4444', key: 'large-q4', repo: 'r', revision: 'v2' };
+    const docId = service.documentId();
+
+    service.insertBlockWords(
+      docId,
+      0,
+      10,
+      [
+        { text: 'keep', start: 0.5, end: 1.0, speaker: 0 },
+        { text: 'old', start: 2.2, end: 3.0, speaker: 1 },
+        { text: 'end', start: 6.0, end: 7.0, speaker: 1 },
+      ],
+      modelA,
+    );
+    service.setCues([
+      { id: 1, start: 0.5, end: 1.0, lines: ['Keep edited'], from: 0, to: 0, speaker: 0 },
+      { id: 2, start: 2.2, end: 3.0, lines: ['Old cue'], from: 1, to: 1, speaker: 1 },
+      { id: 3, start: 6.0, end: 7.0, lines: ['End edited'], from: 2, to: 2, speaker: 1 },
+    ]);
+
+    service.replaceRangeWords(
+      docId,
+      2.0,
+      4.0,
+      [
+        { text: 'new', start: 2.1, end: 2.6 },
+        { text: 'words', start: 2.7, end: 3.4 },
+      ],
+      modelB,
+      'Accurate (large-q4)',
+    );
+
+    expect(service.words().map((w) => w.text)).toEqual(['keep', 'new', 'words', 'end']);
+    expect(service.words()[0].speaker).toBe(0);
+    expect(service.words()[1].speaker).toBe(1);
+    expect(service.words()[1].model).toBe(modelB.id);
+    expect(service.words()[2].model).toBe(modelB.id);
+    expect(service.words()[3].speaker).toBe(1);
+    expect(service.words()[3].model).toBe(modelA.id);
+    expect(service.knownModels()[modelB.id]).toEqual(modelB);
+
+    const cues = service.editedCues()!;
+    expect(cues.some((c) => c.id === 1 && c.lines[0] === 'Keep edited')).toBe(true);
+    expect(cues.some((c) => c.id === 3 && c.lines[0] === 'End edited')).toBe(true);
+    expect(cues.some((c) => c.id === 2)).toBe(false);
+
+    expect(service.canUndoRange()).toBe(true);
+    expect(service.undoRangeRetranscription()).toBe(true);
+    expect(service.words().map((w) => w.text)).toEqual(['keep', 'old', 'end']);
+    expect(service.editedCues()?.map((c) => c.id)).toEqual([1, 2, 3]);
+    expect(service.canUndoRange()).toBe(false);
+  });
+
+  it('persists range selection mode preference', () => {
+    service.setRangeSelectionMode('two-click');
+    expect(service.rangeSelectionMode()).toBe('two-click');
+    service.setRangeSelectionMode('drag');
+    expect(service.rangeSelectionMode()).toBe('drag');
+  });
 });

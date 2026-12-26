@@ -8,6 +8,7 @@ import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
 import { OnlineClientService } from '../services/online-client.service';
 import { PackageClient } from '../services/package-client.service';
 import { LiveRecordingStore } from '../services/live-recording-store.service';
+import { MediaSessionService, RangeSelectionMode } from '../services/media-session.service';
 import { decodeAudio } from '../utils/decode';
 
 const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
@@ -194,6 +195,31 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
             @if (draftIdle !== 600 && draftIdle !== 1 && draftIdle !== 0) {
               <option [ngValue]="draftIdle">After {{ draftIdle }} s</option>
             }
+          </select>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="pad"><h2>Editor</h2></div>
+        <div class="field">
+          <div>
+            <b>Range selection</b>
+            <small>
+              @if (session.rangeSelectionMode() === 'two-click') {
+                Click moves the playhead. Double-click sets the start and secondary click sets the end.
+              } @else {
+                Click moves the playhead. Drag selects a range on the tape.
+              }
+            </small>
+          </div>
+          <select
+            aria-label="Range selection"
+            [ngModel]="session.rangeSelectionMode()"
+            (ngModelChange)="onRangeSelectionModeChange($event)"
+            name="rangeSelectionMode"
+          >
+            <option value="drag">Click and drag</option>
+            <option value="two-click">Primary and secondary click</option>
           </select>
         </div>
       </section>
@@ -434,6 +460,7 @@ export class SettingsComponent implements OnInit {
   protected readonly online = inject(OnlineClientService);
   protected readonly packages = inject(PackageClient);
   protected readonly store = inject(LiveRecordingStore);
+  protected readonly session = inject(MediaSessionService);
   private readonly http = inject(HttpClient);
 
   protected youtubeEnabled = false;
@@ -459,6 +486,10 @@ export class SettingsComponent implements OnInit {
   protected readonly benchRunning = signal(false);
   protected readonly benchResult = signal<string | null>(null);
   protected readonly creditsOpen = signal(false);
+
+  protected onRangeSelectionModeChange(mode: RangeSelectionMode): void {
+    this.session.setRangeSelectionMode(mode);
+  }
 
   protected readonly hasGpu = computed(() => Boolean(this.engine.usage()?.gpu));
 

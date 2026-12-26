@@ -11,15 +11,52 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { TranscriptTurn } from '../services/media-session.service';
+import { RangeSelectionMode, TranscriptTurn } from '../services/media-session.service';
+
+export interface TapeRange {
+  start: number;
+  end: number;
+}
+
+const DRAG_THRESHOLD_PX = 5;
+const MIN_RANGE_SECONDS = 0.05;
 
 @Component({
   selector: 'app-tape',
   standalone: true,
   template: `
-    <div #wrap class="tape-wrap" (pointerdown)="onSeekPointer($event)">
+    <div
+      #wrap
+      class="tape-wrap"
+      [class.two-click]="selectionMode() === 'two-click'"
+      (pointerdown)="onWrapPointerDown($event)"
+      (dblclick)="onWrapDoubleClick($event)"
+      (contextmenu)="onWrapContextMenu($event)"
+    >
       <div class="tape">
         <canvas #canvas class="tape-canvas"></canvas>
+        @if (range(); as r) {
+          <div
+            class="range-band"
+            [class.busy]="rangeBusy()"
+            [style.left.%]="timeToPercent(r.start)"
+            [style.width.%]="rangeWidthPercent(r)"
+            aria-hidden="true"
+          >
+            <button
+              type="button"
+              class="range-handle start"
+              aria-label="Adjust range start"
+              (pointerdown)="onHandlePointerDown($event, 'start')"
+            ></button>
+            <button
+              type="button"
+              class="range-handle end"
+              aria-label="Adjust range end"
+              (pointerdown)="onHandlePointerDown($event, 'end')"
+            ></button>
+          </div>
+        }
       </div>
       <div class="scale">
         @for (tick of ticks(); track tick.time) {
@@ -48,6 +85,58 @@ import { TranscriptTurn } from '../services/media-session.service';
       display: block;
       width: 100%;
       height: 100%;
+    }
+    .range-band {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: color-mix(in srgb, var(--tape-soft) 72%, transparent);
+      border-left: 2px solid var(--tape);
+      border-right: 2px solid var(--tape);
+      z-index: 1;
+      pointer-events: none;
+      transition: background-color 150ms ease;
+    }
+    .range-band.busy {
+      background: color-mix(in srgb, var(--tape) 18%, transparent);
+    }
+    .range-handle {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 12px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: ew-resize;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    .range-handle::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 4px;
+      height: 22px;
+      border-radius: 2px;
+      background: var(--tape);
+    }
+    .range-handle.start {
+      left: -6px;
+    }
+    .range-handle.start::after {
+      left: 4px;
+    }
+    .range-handle.end {
+      right: -6px;
+    }
+    .range-handle.end::after {
+      right: 4px;
+    }
+    .range-handle:focus-visible {
+      outline: 2px solid var(--tape);
+      outline-offset: -2px;
     }
     .head-line {
       position: absolute;
@@ -82,11 +171,53 @@ export class TapeComponent implements AfterViewInit, OnDestroy {
   readonly turns = input<TranscriptTurn[]>([]);
   readonly peaks = input<Float32Array | null>(null);
   readonly liveMode = input(false);
+  readonly selectionMode = input<RangeSelectionMode>('drag');
+  readonly range = input<TapeRange | null>(null);
+  readonly rangeBusy = input(false);
   readonly seekRequested = output<number>();
+  readonly rangeChanged = output<TapeRange | null>();
 
   private viewReady = false;
   private resizeObs: ResizeObserver | null = null;
   private readonly hostWidth = signal(1200);
+  private pendingStart: number | null = null;
+  private activeDrag:
+    | { kind: 'create'; startX: number; anchorTime: number; moved: boolean }
+    | { kind: 'handle'; edge: 'start' | 'end'; fixedTime: number }
+    | null = null;
+
+  private readonly onWindowPointerMove = (event: PointerEvent): void => {
+    const drag = this.activeDrag;
+    if (!drag) return;
+    const t = this.clientXToTime(event.clientX);
+    if (drag.kind === 'create') {
+      if (!drag.moved && Math.abs(event.clientX - drag.startX) < DRAG_THRESHOLD_PX) {
+        return;
+      }
+      drag.moved = true;
+      const start = Math.min(drag.anchorTime, t);
+      const end = Math.max(drag.anchorTime, t);
+      if (end - start >= MIN_RANGE_SECONDS) {
+        this.rangeChanged.emit({ start, end });
+      }
+      return;
+    }
+    const start = Math.min(drag.fixedTime, t);
+    const end = Math.max(drag.fixedTime, t);
+    if (end - start >= MIN_RANGE_SECONDS) {
+      this.rangeChanged.emit({ start, end });
+    }
+  };
+
+  private readonly onWindowPointerUp = (): void => {
+    const drag = this.activeDrag;
+    this.detachPointerListeners();
+    if (!drag) return;
+    this.activeDrag = null;
+    if (drag.kind === 'create' && !drag.moved) {
+      this.seekRequested.emit(drag.anchorTime);
+    }
+  };
 
   constructor() {
     effect(() => {
@@ -96,6 +227,11 @@ export class TapeComponent implements AfterViewInit, OnDestroy {
       this.liveMode();
       if (this.viewReady) {
         this.scheduleDraw();
+      }
+    });
+    effect(() => {
+      if (!this.range() || this.duration() <= 0) {
+        this.pendingStart = null;
       }
     });
   }
@@ -121,6 +257,7 @@ export class TapeComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.resizeObs?.disconnect();
+    this.detachPointerListeners();
   }
 
   protected spanSeconds(): number {
@@ -155,14 +292,104 @@ export class TapeComponent implements AfterViewInit, OnDestroy {
     return result;
   }
 
-  protected onSeekPointer(event: PointerEvent): void {
+  protected timeToPercent(time: number): number {
+    const dur = this.duration();
+    if (!dur || dur <= 0) return 0;
+    const span = this.spanSeconds();
+    return Math.min(100, Math.max(0, (time / span) * 100));
+  }
+
+  protected rangeWidthPercent(r: TapeRange): number {
+    const dur = this.duration();
+    if (!dur || dur <= 0) return 0;
+    const span = this.spanSeconds();
+    const startPct = Math.min(100, Math.max(0, (r.start / span) * 100));
+    const endPct = Math.min(100, Math.max(0, (r.end / span) * 100));
+    return Math.max(0, endPct - startPct);
+  }
+
+  protected onWrapPointerDown(event: PointerEvent): void {
+    if (event.button !== 0) return;
     const dur = this.duration();
     if (!dur || dur <= 0) return;
-    const el = event.currentTarget as HTMLElement;
+    const target = this.clientXToTime(event.clientX);
+    if (this.selectionMode() === 'two-click') {
+      this.seekRequested.emit(target);
+      return;
+    }
+    this.activeDrag = {
+      kind: 'create',
+      startX: event.clientX,
+      anchorTime: target,
+      moved: false,
+    };
+    this.attachPointerListeners();
+  }
+
+  protected onWrapDoubleClick(event: MouseEvent): void {
+    if (this.selectionMode() !== 'two-click') return;
+    const dur = this.duration();
+    if (!dur || dur <= 0) return;
+    const target = this.clientXToTime(event.clientX);
+    this.pendingStart = target;
+    const current = this.range();
+    if (current && Math.abs(target - current.end) >= MIN_RANGE_SECONDS) {
+      this.rangeChanged.emit({
+        start: Math.min(target, current.end),
+        end: Math.max(target, current.end),
+      });
+    }
+  }
+
+  protected onWrapContextMenu(event: MouseEvent): void {
+    if (this.selectionMode() !== 'two-click') return;
+    const dur = this.duration();
+    if (!dur || dur <= 0) return;
+    event.preventDefault();
+    const target = this.clientXToTime(event.clientX);
+    const anchor = this.pendingStart ?? this.range()?.start ?? this.currentTime();
+    if (Math.abs(target - anchor) >= MIN_RANGE_SECONDS) {
+      this.rangeChanged.emit({
+        start: Math.min(anchor, target),
+        end: Math.max(anchor, target),
+      });
+    }
+  }
+
+  protected onHandlePointerDown(event: PointerEvent, edge: 'start' | 'end'): void {
+    if (event.button !== 0) return;
+    const current = this.range();
+    if (!current) return;
+    event.stopPropagation();
+    event.preventDefault();
+    this.activeDrag = {
+      kind: 'handle',
+      edge,
+      fixedTime: edge === 'start' ? current.end : current.start,
+    };
+    this.attachPointerListeners();
+  }
+
+  private clientXToTime(clientX: number): number {
+    const dur = this.duration();
+    if (!dur || dur <= 0) return 0;
+    const el = this.wrapRef.nativeElement;
     const rect = el.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    const target = Math.min(dur, ratio * this.spanSeconds());
-    this.seekRequested.emit(target);
+    const width = rect.width || 1;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / width));
+    return Math.min(dur, ratio * this.spanSeconds());
+  }
+
+  private attachPointerListeners(): void {
+    window.addEventListener('pointermove', this.onWindowPointerMove);
+    window.addEventListener('pointerup', this.onWindowPointerUp);
+    window.addEventListener('pointercancel', this.onWindowPointerUp);
+  }
+
+  private detachPointerListeners(): void {
+    window.removeEventListener('pointermove', this.onWindowPointerMove);
+    window.removeEventListener('pointerup', this.onWindowPointerUp);
+    window.removeEventListener('pointercancel', this.onWindowPointerUp);
   }
 
   private scheduleDraw(): void {

@@ -20,6 +20,18 @@ import { LiveRecordingStore } from './live-recording-store.service';
 export type VideoMode = 'inline' | 'pip' | 'hidden';
 export type EditorView = 'script' | 'timeline' | 'tracks';
 export type SessionMode = 'file' | 'live' | 'saved';
+export type RangeSelectionMode = 'drag' | 'two-click';
+
+export const RANGE_SELECTION_MODE_KEY = 'earforge-ng:range-selection-mode';
+
+function readRangeSelectionMode(): RangeSelectionMode {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(RANGE_SELECTION_MODE_KEY) : null;
+    return raw === 'two-click' ? 'two-click' : 'drag';
+  } catch {
+    return 'drag';
+  }
+}
 
 export interface TranscriptWord {
   readonly id: number;
@@ -140,9 +152,31 @@ export class MediaSessionService {
   readonly canRegroupSpeakers = signal<boolean>(false);
   readonly lastSpeakerAction = signal<string | null>(null);
   readonly canUndoSpeaker = signal<boolean>(false);
+  readonly rangeSelectionMode = signal<RangeSelectionMode>(readRangeSelectionMode());
+  readonly canUndoRange = signal<boolean>(false);
+  readonly lastRangeAction = signal<string | null>(null);
   private activeDiarizer: Diarizer | null = null;
   private speakerUndoStack: Array<{ words: TranscriptWord[]; speakers: string[]; label: string }> =
     [];
+  private rangeUndoStack: Array<{
+    words: TranscriptWord[];
+    completedBlocks: CompletedBlock[];
+    editedCues: EditableCue[] | null;
+    knownModels: Record<string, ProjectModel>;
+    label: string;
+  }> = [];
+
+  setRangeSelectionMode(mode: RangeSelectionMode): void {
+    const next: RangeSelectionMode = mode === 'two-click' ? 'two-click' : 'drag';
+    this.rangeSelectionMode.set(next);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(RANGE_SELECTION_MODE_KEY, next);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
   readonly pendingLiveDecision = signal<boolean>(false);
   readonly videoMode = signal<VideoMode>('inline');
 
@@ -491,6 +525,9 @@ export class MediaSessionService {
     this.projectModel.set(null);
     this.setDiarizer(null);
     this.speakerUndoStack = [];
+    this.rangeUndoStack = [];
+    this.canUndoRange.set(false);
+    this.lastRangeAction.set(null);
     this.lastSpeakerAction.set(null);
     this.canUndoSpeaker.set(false);
   }
@@ -598,6 +635,174 @@ export class MediaSessionService {
     if (maxEnd > this.duration()) {
       this.duration.set(maxEnd);
     }
+  }
+
+  replaceRangeWords(
+    docId: number,
+    rangeStart: number,
+    rangeEnd: number,
+    newWords: Array<{ text: string; start: number; end: number; speaker?: number }>,
+    model?: ProjectModel,
+    modelLabel?: string,
+  ): void {
+    if (docId !== this.documentId()) return;
+    if (rangeEnd <= rangeStart) return;
+
+    const prevWords = this.words();
+    const prevBlocks = this.completedBlocks();
+    const prevCues = this.editedCues();
+    const prevKnown = this.knownModels();
+
+    const label = modelLabel
+      ? `Retranscribed range with ${modelLabel}`
+      : model?.key
+        ? `Retranscribed range with ${model.key}`
+        : 'Retranscribed range';
+
+    this.rangeUndoStack.push({
+      words: prevWords.map((w) => ({ ...w })),
+      completedBlocks: prevBlocks.map((b) => ({ ...b })),
+      editedCues: prevCues ? prevCues.map((c) => ({ ...c, lines: [...c.lines] })) : null,
+      knownModels: { ...prevKnown },
+      label,
+    });
+    if (this.rangeUndoStack.length > 20) {
+      this.rangeUndoStack.shift();
+    }
+    this.canUndoRange.set(true);
+    this.lastRangeAction.set(label);
+
+    if (model && !prevKnown[model.id]) {
+      this.knownModels.update((known) => ({ ...known, [model.id]: model }));
+    }
+
+    const eps = 1e-3;
+    const isInside = (w: TranscriptWord) => w.end > rangeStart + eps && w.start < rangeEnd - eps;
+    const replaced = prevWords.filter(isInside);
+    const kept = prevWords.filter((w) => !isInside(w));
+
+    let fallbackSpeaker = 0;
+    if (replaced.length > 0) {
+      fallbackSpeaker = replaced[0].speaker;
+    } else if (kept.length > 0) {
+      const before = kept.filter((w) => w.end <= rangeStart + eps);
+      fallbackSpeaker = before.length > 0 ? before[before.length - 1].speaker : kept[0].speaker;
+    }
+
+    const added: TranscriptWord[] = newWords
+      .filter((w) => w.text.trim().length > 0)
+      .map((w) => ({
+        id: 0,
+        text: w.text,
+        start: w.start,
+        end: w.end,
+        speaker: w.speaker ?? fallbackSpeaker,
+        model: model?.id,
+      }));
+
+    const merged = [...kept, ...added]
+      .sort((a, b) => a.start - b.start)
+      .map((w, idx) => ({ ...w, id: idx }));
+
+    this.words.set(merged);
+
+    const nextBlocks: CompletedBlock[] = [];
+    for (const b of prevBlocks) {
+      if (b.end <= rangeStart + eps || b.start >= rangeEnd - eps) {
+        nextBlocks.push(b);
+      } else {
+        if (b.start < rangeStart - eps) {
+          nextBlocks.push({ ...b, end: rangeStart });
+        }
+        if (b.end > rangeEnd + eps) {
+          nextBlocks.push({ ...b, start: rangeEnd });
+        }
+      }
+    }
+    nextBlocks.push({ start: rangeStart, end: rangeEnd, model: model?.id });
+    nextBlocks.sort((a, b) => a.start - b.start);
+    this.completedBlocks.set(nextBlocks);
+
+    if (prevCues !== null) {
+      const findWordIndex = (t: number, preferEnd: boolean): number => {
+        if (!merged.length) return 0;
+        let best = 0;
+        let bestDiff = Infinity;
+        for (let i = 0; i < merged.length; i++) {
+          const wt = preferEnd ? merged[i].end : merged[i].start;
+          const diff = Math.abs(wt - t);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = i;
+          }
+        }
+        return best;
+      };
+
+      const keptCues: EditableCue[] = prevCues
+        .filter((c) => c.end <= rangeStart + eps || c.start >= rangeEnd - eps)
+        .map((c) => {
+          const from = findWordIndex(c.start, false);
+          const to = Math.max(from, findWordIndex(c.end, true));
+          return { ...c, lines: [...c.lines], from, to };
+        });
+
+      let nextCueId = prevCues.reduce((max, c) => Math.max(max, c.id), 0) + 1;
+      const rangeCues: EditableCue[] = derivedCues(added).map((c) => {
+        const from = findWordIndex(c.start, false);
+        const to = Math.max(from, findWordIndex(c.end, true));
+        return {
+          ...c,
+          id: nextCueId++,
+          from,
+          to,
+        };
+      });
+
+      const nextCues = [...keptCues, ...rangeCues].sort((a, b) => a.start - b.start);
+      this.editedCues.set(nextCues);
+    }
+
+    let maxEnd = Math.max(this.duration(), rangeEnd);
+    for (const w of added) {
+      if (w.end > maxEnd) maxEnd = w.end;
+    }
+    if (maxEnd > this.duration()) {
+      this.duration.set(maxEnd);
+    }
+
+    const key = this.activeKey();
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
+      const cues = this.editedCues();
+      if (cues) {
+        void this.liveStore.updateCues(key, cues.map(toProjectCue));
+      }
+    }
+  }
+
+  undoRangeRetranscription(): boolean {
+    const snap = this.rangeUndoStack.pop();
+    if (!snap) return false;
+    this.words.set(snap.words);
+    this.completedBlocks.set(snap.completedBlocks);
+    this.editedCues.set(snap.editedCues);
+    this.knownModels.set(snap.knownModels);
+    this.canUndoRange.set(this.rangeUndoStack.length > 0);
+    this.lastRangeAction.set(
+      this.rangeUndoStack.length > 0
+        ? this.rangeUndoStack[this.rangeUndoStack.length - 1].label
+        : null,
+    );
+    const key = this.activeKey();
+    if (key && this.mode() !== 'file') {
+      void this.liveStore.updateSpeakers(key, this.words(), this.speakers());
+      const cues = this.editedCues();
+      if (cues) {
+        void this.liveStore.updateCues(key, cues.map(toProjectCue));
+      }
+    }
+    return true;
   }
 
   appendWordsForDocument(

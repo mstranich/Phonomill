@@ -13,7 +13,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CdkContextMenuTrigger, CdkMenu, CdkMenuItem } from '@angular/cdk/menu';
 import { Router, RouterLink } from '@angular/router';
-import { TapeComponent } from '../components/tape.component';
+import { TapeComponent, TapeRange } from '../components/tape.component';
 import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
 import { LanguageClient } from '../services/language-client.service';
 import { CueHistoryService } from '../services/cue-history.service';
@@ -684,9 +684,65 @@ function validLimits(limits: CueLimits): boolean {
             [turns]="session.turns()"
             [peaks]="session.waveformPeaks()"
             [liveMode]="session.mode() === 'live'"
+            [selectionMode]="session.rangeSelectionMode()"
+            [range]="selectedRange()"
+            [rangeBusy]="speech.rangeBusy()"
             (seekRequested)="session.seek($event)"
+            (rangeChanged)="onRangeChanged($event)"
           />
         </section>
+
+        @if (selectedRange(); as r) {
+          <div class="row range-bar" role="region" aria-label="Selected range">
+            <span class="range-time">
+              <b>{{ formatClock(r.start) }} – {{ formatClock(r.end) }}</b>
+              <small class="quiet">({{ formatClock(r.end - r.start) }})</small>
+            </span>
+            <select
+              aria-label="Range model"
+              [value]="rangeModel()"
+              [disabled]="speech.rangeBusy()"
+              (change)="onRangeModelChange($event)"
+            >
+              <option value="q4">Fast (q4)</option>
+              <option value="large-q4">Accurate (large-q4)</option>
+            </select>
+            @if (speech.rangeBusy()) {
+              <small class="quiet range-progress">Retranscribing… {{ speech.rangeProgress() }}%</small>
+              <button type="button" class="btn" (click)="speech.cancel()">Cancel</button>
+            } @else {
+              <button
+                type="button"
+                class="btn primary"
+                [disabled]="!session.file() || speech.busy()"
+                (click)="retranscribeSelectedRange()"
+              >
+                Retranscribe range
+              </button>
+            }
+            <button
+              type="button"
+              class="btn"
+              [disabled]="speech.rangeBusy()"
+              (click)="clearSelectedRange()"
+            >
+              Clear
+            </button>
+          </div>
+        }
+
+        @if (session.canUndoRange()) {
+          <div class="row range-undo-bar" role="status" aria-live="polite">
+            <span class="fill quiet">{{ session.lastRangeAction() }}</span>
+            <button
+              type="button"
+              class="btn"
+              (click)="session.undoRangeRetranscription()"
+            >
+              Undo
+            </button>
+          </div>
+        }
 
         @if (!speech.recording() && (session.mode() !== 'live' || session.objectUrl())) {
           <div class="row">
@@ -1864,6 +1920,24 @@ function validLimits(limits: CueLimits): boolean {
         min-height: 340px;
       }
     }
+    .range-bar,
+    .range-undo-bar {
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 8px 12px;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      background: var(--card);
+    }
+    .range-time {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .range-progress {
+      font-variant-numeric: tabular-nums;
+    }
   `,
 })
 export class EditorComponent implements OnInit {
@@ -1923,6 +1997,10 @@ export class EditorComponent implements OnInit {
   protected readonly editingSpeakerValue = signal<string>('');
   protected readonly selectedSpeakers = signal<number[]>([]);
   protected readonly selectionRange = signal<{ start: number; end: number } | null>(null);
+  protected readonly selectedRange = signal<TapeRange | null>(null);
+  protected readonly rangeModel = signal<string>('large-q4');
+  private readonly keyboardRangeStart = signal<number | null>(null);
+  private rangeModelPicked = false;
   protected readonly translations = signal<Record<number, string>>({});
   protected readonly levelBars = Array.from({ length: 16 }, (_, i) => i);
 
@@ -2054,6 +2132,9 @@ export class EditorComponent implements OnInit {
       this.session.documentId();
       this.history.reset();
       this.selectedCue.set(null);
+      this.selectedRange.set(null);
+      this.keyboardRangeStart.set(null);
+      this.rangeModelPicked = false;
     });
     effect(() => {
       const activeId = this.activeWordId();
@@ -2811,6 +2892,37 @@ export class EditorComponent implements OnInit {
     this.applyEdit(base, setEnd(base, idx, cue.end + delta));
   }
 
+  protected onRangeChanged(range: TapeRange | null): void {
+    if (range && !this.selectedRange() && !this.rangeModelPicked) {
+      const current = this.engine.activeSpeechOptions().model;
+      this.rangeModel.set(current === 'large-q4' ? 'q4' : 'large-q4');
+    }
+    this.selectedRange.set(range);
+    if (range) {
+      this.keyboardRangeStart.set(null);
+    }
+  }
+
+  protected onRangeModelChange(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.rangeModelPicked = true;
+    this.rangeModel.set(value === 'q4' ? 'q4' : 'large-q4');
+  }
+
+  protected clearSelectedRange(): void {
+    this.selectedRange.set(null);
+    this.keyboardRangeStart.set(null);
+  }
+
+  protected async retranscribeSelectedRange(): Promise<void> {
+    const r = this.selectedRange();
+    const source = this.session.file();
+    if (!r || !source || this.speech.busy()) return;
+    const model = this.rangeModel();
+    const label = model === 'large-q4' ? 'Accurate (large-q4)' : 'Fast (q4)';
+    await this.speech.retranscribeRange(source, r.start, r.end, model, label);
+  }
+
   protected undoCue(): void {
     const current = this.session.editedCues();
     if (!current) return;
@@ -2919,7 +3031,35 @@ export class EditorComponent implements OnInit {
       this.openMenu.set(null);
       return;
     }
+    if (event.key === 'Escape' && (this.selectedRange() || this.keyboardRangeStart() !== null)) {
+      event.preventDefault();
+      this.clearSelectedRange();
+      return;
+    }
     if (this.projects.loading()) return;
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      const lower = event.key.toLowerCase();
+      if (lower === 'i' && this.session.duration() > 0) {
+        event.preventDefault();
+        const t = this.session.currentTime();
+        const current = this.selectedRange();
+        if (current) {
+          this.onRangeChanged({ start: Math.min(t, current.end), end: Math.max(t, current.end) });
+        } else {
+          this.keyboardRangeStart.set(t);
+        }
+        return;
+      }
+      if (lower === 'o' && this.session.duration() > 0) {
+        event.preventDefault();
+        const t = this.session.currentTime();
+        const anchor = this.keyboardRangeStart() ?? this.selectedRange()?.start ?? 0;
+        if (Math.abs(t - anchor) >= 0.05) {
+          this.onRangeChanged({ start: Math.min(anchor, t), end: Math.max(anchor, t) });
+        }
+        return;
+      }
+    }
     if (event.ctrlKey || event.metaKey) {
       const key = event.key.toLowerCase();
       if (key === 'z') {
@@ -2928,6 +3068,8 @@ export class EditorComponent implements OnInit {
           this.redoCue();
         } else if (this.view() === 'tracks' && this.session.canUndoSpeaker()) {
           this.session.undoSpeakerAction();
+        } else if (this.session.canUndoRange()) {
+          this.session.undoRangeRetranscription();
         } else {
           this.undoCue();
         }

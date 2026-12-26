@@ -42,6 +42,8 @@ export class SpeechSessionService {
   private readonly packages = inject(PackageClient);
 
   readonly state = signal<SpeechState>('idle');
+  readonly rangeBusy = signal(false);
+  readonly rangeProgress = signal(0);
   readonly tentativeText = signal('');
   readonly error = signal<string | null>(null);
   readonly completedSeconds = signal(0);
@@ -473,6 +475,7 @@ export class SpeechSessionService {
   }
 
   cancel(): void {
+    const wasRange = this.rangeBusy();
     const wasTranscribing = this.state() === 'transcribing';
     this.jobSeq++;
     this.cancelled = true;
@@ -486,8 +489,11 @@ export class SpeechSessionService {
     }
     this.cleanupSocket();
     this.tentativeText.set('');
+    this.rangeBusy.set(false);
+    this.rangeProgress.set(0);
     if (
       wasTranscribing &&
+      !wasRange &&
       (this.session.words().length > 0 || this.session.completedBlocks().length > 0)
     ) {
       this.session.isPartial.set(true);
@@ -665,6 +671,137 @@ export class SpeechSessionService {
       };
       ws.onclose = () => reject(new Error('WebSocket closed unexpectedly'));
     });
+  }
+
+  async retranscribeRange(
+    source: MediaSource,
+    rangeStart: number,
+    rangeEnd: number,
+    model: string,
+    modelLabel?: string,
+  ): Promise<boolean> {
+    if (this.busy() || rangeEnd <= rangeStart) return false;
+    const seq = ++this.jobSeq;
+    const docId = this.session.documentId();
+    this.activeDocId = docId;
+    const opts = this.engine.activeSpeechOptions();
+    this.error.set(null);
+    this.tentativeText.set('');
+    this.cancelled = false;
+    this.rangeProgress.set(0);
+    this.rangeBusy.set(true);
+    this.state.set('connecting');
+
+    try {
+      const pcm = await decodeAudio(source);
+      if (seq !== this.jobSeq || this.cancelled || this.session.documentId() !== docId) {
+        return false;
+      }
+      const slice = this.sliceAudio(pcm, rangeStart, rangeEnd);
+      if (slice.length < 320) {
+        this.error.set('Selected range is too short to transcribe.');
+        return false;
+      }
+
+      const ws = await this.openSocket();
+      if (seq !== this.jobSeq || this.cancelled || this.session.documentId() !== docId) {
+        ws.close();
+        return false;
+      }
+      this.socket = ws;
+
+      const waitReady = this.waitForEvent(ws, (e) => e.type === 'ready' || e.type === 'error');
+      const lang = this.session.language();
+      const style = this.session.style();
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          model,
+          gpu: opts.gpu,
+          half: opts.half,
+          decoderGpu: opts.decoderGpu,
+          language: lang === 'auto' ? null : lang,
+          input: 'chunks',
+          mode: style,
+          timestamps: true,
+          partial: false,
+        }),
+      );
+      const ready = await waitReady;
+      const runModel = ready.identity ?? undefined;
+      if (seq !== this.jobSeq || this.cancelled || this.session.documentId() !== docId) {
+        return false;
+      }
+      if (ready.type === 'error') {
+        throw new Error(ready.message || 'Server rejected range transcription request');
+      }
+
+      this.state.set('transcribing');
+      const chunks = splitAudio(slice, TARGET_RATE);
+      const totalSamples = chunks.reduce((sum, c) => sum + c.audio.length, 0);
+      let doneSamples = 0;
+      const collected: Array<{ text: string; start: number; end: number }> = [];
+
+      for (const chunk of chunks) {
+        if (this.cancelled || seq !== this.jobSeq || this.session.documentId() !== docId) {
+          return false;
+        }
+        if (chunk.audio.length < 320) continue;
+        const offsetSec = rangeStart + chunk.start / TARGET_RATE;
+        const chunkDone = new Promise<ServerEvent | null>((resolve, reject) => {
+          ws.onmessage = (ev) => {
+            if (seq !== this.jobSeq) {
+              resolve(null);
+              return;
+            }
+            const msg = JSON.parse(String(ev.data)) as ServerEvent;
+            if (msg.type === 'final') {
+              resolve(msg);
+            } else if (msg.type === 'error') {
+              reject(new Error(msg.message ?? 'Range transcription error'));
+            } else if (msg.type === 'cancelled') {
+              resolve(null);
+            }
+          };
+          ws.onclose = () => {
+            if (this.cancelled || seq !== this.jobSeq) resolve(null);
+            else reject(new Error('Connection lost during range transcription'));
+          };
+        });
+        ws.send(chunk.audio.slice().buffer);
+        const finalMsg = await chunkDone;
+        if (!finalMsg || this.cancelled || seq !== this.jobSeq || this.session.documentId() !== docId) {
+          return false;
+        }
+        collected.push(...this.extractWords(finalMsg, offsetSec));
+        doneSamples += chunk.audio.length;
+        this.rangeProgress.set(
+          totalSamples > 0 ? Math.min(100, Math.round((doneSamples / totalSamples) * 100)) : 100,
+        );
+      }
+
+      if (this.cancelled || seq !== this.jobSeq || this.session.documentId() !== docId) {
+        return false;
+      }
+
+      this.session.replaceRangeWords(docId, rangeStart, rangeEnd, collected, runModel, modelLabel);
+      return true;
+    } catch (err) {
+      if (seq === this.jobSeq && !this.cancelled) {
+        this.error.set(
+          err instanceof Error ? err.message : 'Could not retranscribe the selected range.',
+        );
+      }
+      return false;
+    } finally {
+      this.cleanupSocket();
+      if (seq === this.jobSeq) {
+        this.rangeBusy.set(false);
+        this.rangeProgress.set(0);
+        this.tentativeText.set('');
+        this.state.set('idle');
+      }
+    }
   }
 
   private waitForFinalForChunk(
