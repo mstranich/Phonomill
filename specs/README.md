@@ -25,5 +25,7 @@ Numbers indicate delivery order. Each spec lists its direct dependencies.
 - [019 · Store recent files and projects on disk](019-recent-storage/README.md)
 - [020 · Track the speech model behind each word](020-model-provenance/README.md)
 - [021 · Retranscribe a selected range](021-range-retranscription/README.md)
+- [022 · Pause and resume an unsaved live recording](022-pause-resume-recording/README.md)
+- [023 · Install Earforge with Scoop as a prebuilt Windows app](023-scoop-distribution/README.md)
 
 Parallel research after 003 · [Additional context at audio boundaries](../docs/research/boundaries.md)
