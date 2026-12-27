@@ -123,12 +123,12 @@ def test_validation(monkeypatch):
             api.PATH, data={"model": "nano", **options}, files={"file": ("clip.wav", content)}
         )
 
-    for fields in [{}, {"model": "whisper-1"}]:
+    for fields in [{}, {"model": "unknown"}]:
         r = client.post(api.PATH, data=fields, files={"file": ("a.wav", b"input")})
         assert r.status_code == 400 and r.json()["error"]["param"] == "model"
     assert send(b"").status_code == 400
     assert send().status_code == 400
-    for key in ["model", "language", "response_format", "stream"]:
+    for key in ["model", "language", "response_format", "stream", "temperature", "unknown"]:
         response = send(**{key: "unsupported"})
         assert response.status_code == 400 and response.json()["error"]["param"] == key
     assert client.post(api.PATH, headers={"origin": "https://unrelated.example"}).status_code == 403
@@ -206,3 +206,101 @@ def test_retry_and_utf8(monkeypatch):
     assert r.content.decode("utf8").count("¿Cómo está?") == 2
     assert "2\n00:00:04,050 --> 00:00:04,650" in r.text
     assert api.timestamp(3723004) == "01:02:03,004"
+
+
+@pytest.fixture
+def stub(monkeypatch):
+    """Two chunks in different languages, with a fake engine that records its calls."""
+    import numpy as np
+    from fastapi.testclient import TestClient
+
+    calls = []
+
+    def chunks(_):
+        yield 0, np.ones(10 * api.RATE, dtype="f4")
+        yield 10 * api.RATE, np.ones(5 * api.RATE, dtype="f4")
+
+    def infer(model, audio, language, timestamps):
+        calls.append((model, timestamps))
+        first = len(audio) == 10 * api.RATE
+        return {
+            "text": "Hola <b>." if first else "Bye.",
+            "language": "es" if first else "en",
+            "looped": False,
+            "capped": False,
+            "words": [{"text": "Hola" if first else "Bye", "start": 1, "end": 1.5}],
+        }
+
+    settings = {**app.runtime.settings.get(), "apiEnabled": True, "model": "large-q4"}
+    monkeypatch.setattr(app.runtime.settings, "get", lambda: dict(settings))
+    monkeypatch.setattr(api, "chunks", chunks)
+    monkeypatch.setattr(app, "infer_file", infer)
+    client = TestClient(app.app)
+
+    def send(**data):
+        return client.post(
+            api.PATH, data={"model": "whisper-1", **data}, files={"file": ("a.wav", b"test")}
+        )
+
+    return client, send, calls, settings
+
+
+def test_whisper_alias_and_ignored_options(stub):
+    _, send, calls, settings = stub
+    r = send(prompt="Names", temperature="0.2", stream="false")
+    assert r.status_code == 200 and r.json() == {"text": "Hola <b>. Bye."}
+    assert calls == [("large-q4", False)] * 2
+    settings["model"] = "q4"
+    calls.clear()
+    assert send().status_code == 200 and calls[0][0] == "q4"
+    for data in [{"temperature": "2"}, {"temperature": "nan"}, {"stream": "true"}]:
+        r = send(**data)
+        assert r.status_code == 400 and r.json()["error"]["param"] == next(iter(data))
+
+
+def test_text_and_vtt(stub):
+    _, send, _, _ = stub
+    r = send(response_format="text")
+    assert r.headers["content-type"].startswith("text/plain") and r.text == "Hola <b>. Bye.\n"
+    r = send(response_format="vtt")
+    assert r.headers["content-type"].startswith("text/vtt")
+    assert r.text == (
+        "WEBVTT\n\n00:00:01.000 --> 00:00:01.500\nHola &lt;b&gt;.\n"
+        "\n00:00:11.000 --> 00:00:11.500\nBye.\n"
+    )
+
+
+def test_verbose_json(stub):
+    from openai.types.audio import TranscriptionVerbose
+
+    _, send, _, _ = stub
+    r = send(response_format="verbose_json").json()
+    TranscriptionVerbose.model_validate(r)
+    assert (r["language"], r["duration"], r["text"]) == ("spanish", 15, "Hola <b>. Bye.")
+    assert [(s["id"], s["start"], s["end"], s["seek"]) for s in r["segments"]] == [
+        (0, 1, 1.5, 0),
+        (1, 11, 11.5, 1000),
+    ]
+    assert "words" not in r
+    key = "timestamp_granularities[]"
+    r = send(response_format="verbose_json", **{key: ["word"]}).json()
+    assert "segments" not in r
+    assert r["words"][1] == {"word": "Bye", "start": 11, "end": 11.5}
+    r = send(response_format="verbose_json", **{key: ["word", "segment"]}).json()
+    assert r["words"] and r["segments"]
+    assert send(**{key: ["word"]}).json()["error"]["param"] == key
+    assert send(response_format="verbose_json", **{key: ["line"]}).status_code == 400
+
+
+def test_models(stub, monkeypatch):
+    client, _, _, settings = stub
+    sizes = {"q4": {"have": 1, "size": 1}, "large-q4": {"have": 0, "size": 1}}
+    monkeypatch.setattr(catalog, "inventory", lambda: sizes)
+    r = client.get("/v1/models").json()
+    assert r["object"] == "list" and [m["id"] for m in r["data"]] == ["nano", "q4"]
+    settings["model"] = "q4"
+    assert client.get("/v1/models/whisper-1").json()["object"] == "model"
+    r = client.get("/v1/models/transcribe")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "model_not_found"
+    settings["apiEnabled"] = False
+    assert client.get("/v1/models").status_code == 403

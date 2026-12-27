@@ -65,11 +65,18 @@ with OpenAI(base_url="http://127.0.0.1:8001/v1", api_key="local", timeout=3600, 
 | Multipart field | Values |
 |---|---|
 | `file` | One audio or video file. FFmpeg decodes the first audio track. Tested with PCM WAV and AAC in MP4. Other containers and codecs depend on the installed FFmpeg build. |
-| `model` | Required. `nano` aliases local Cohere Nano Q4 (`q4`). Use `transcribe` or `large-q4` for Cohere 2B. Install the selected model first. |
+| `model` | Required. `nano` aliases local Cohere Nano Q4 (`q4`). Use `transcribe` or `large-q4` for Cohere 2B. `whisper-1` uses the model selected in Settings. Install the selected model first. |
 | `language` | Omit for detection per chunk or supply ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi or zh. |
-| `response_format` | Default `json` returns an object with `text`. Use `srt` for numbered UTF-8 subtitles with absolute times. |
+| `response_format` | Default `json` returns an object with `text`. `text` returns plain text. `srt` and `vtt` return UTF-8 subtitles with absolute times. `verbose_json` adds language, duration and timestamps. |
+| `timestamp_granularities[]` | `segment` (default) or `word`, repeatable. Requires `verbose_json`. |
+| `prompt`, `temperature` | Accepted for compatibility and ignored. Temperature must be from 0 to 1. |
+| `stream` | Only `false`. |
 
-This endpoint implements a subset of the Whisper file API. Recognition runs in verbatim mode on CPU. The current engine shares one active configuration across clients. Switching between API and WebUI settings can reload the model. SRT uses word alignment when available and falls back to chunk times if alignment fails. The multipart response omits speaker labels. Use WebSocket for streaming. A missing model or `whisper-1` returns HTTP 400. The API follows the Whisper file request format and runs Cohere.
+`GET /v1/models` lists the installed speech models by the names above, and `GET /v1/models/{name}` returns one of them.
+
+In `verbose_json`, the engine provides no token probabilities. `avg_logprob` and `no_speech_prob` are always 0 and `tokens` is empty, so do not use them to filter segments. Words from a chunk whose alignment failed are omitted, while its segment falls back to chunk times. When the language is detected, `language` is the one that covers the most audio.
+
+This endpoint implements a subset of the Whisper file API. Recognition runs in verbatim mode on CPU. The current engine shares one active configuration across clients. Switching between API and WebUI settings can reload the model. Subtitles use word alignment when available and fall back to chunk times if alignment fails. The multipart response omits speaker labels. Use WebSocket for streaming. A missing or unknown model returns HTTP 400. The API follows the Whisper file request format and runs Cohere.
 
 - Only use the loopback server. Local clients can submit requests without authentication. Other browser origins are rejected. The internal WebUI API retains its header checks.
 - The entire multipart request must fit within 2 GiB. Allow temporary disk space for one upload. FFmpeg reads the seekable temporary file directly and decodes progressively to 16 kHz mono PCM. No decoded audio file is written. The upload closes after processing. Disconnects are checked between chunks, so an in-progress inference may finish first.

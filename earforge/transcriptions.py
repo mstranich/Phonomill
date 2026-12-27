@@ -1,12 +1,15 @@
 """Local multipart transcription using the existing speech engine."""
 
+import html
 import re
 import subprocess
 import unicodedata
+import zlib
+from collections import Counter
 from contextlib import closing
 
 import numpy as np
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -16,7 +19,28 @@ from .features import SAMPLE_RATE as RATE
 PATH = "/v1/audio/transcriptions"
 MAX_BYTES = 2 * 1024**3
 MODELS = {"nano": "q4", "q4": "q4", "transcribe": "large-q4", "large-q4": "large-q4"}
-LANGUAGES = ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]
+WHISPER = "whisper-1"  # Resolves to the model selected in Settings.
+LANGUAGES = {
+    "ar": "arabic",
+    "de": "german",
+    "el": "greek",
+    "en": "english",
+    "es": "spanish",
+    "fr": "french",
+    "it": "italian",
+    "ja": "japanese",
+    "ko": "korean",
+    "nl": "dutch",
+    "pl": "polish",
+    "pt": "portuguese",
+    "vi": "vietnamese",
+    "zh": "chinese",
+}
+FORMATS = ("json", "text", "srt", "vtt", "verbose_json")
+GRANULARITIES = ("timestamp_granularities[]", "timestamp_granularities")
+# prompt and temperature are accepted for compatibility and have no effect.
+FIELDS = ("file", "model", "language", "response_format", "prompt", "temperature", "stream")
+FIELDS += GRANULARITIES
 
 
 class RequestError(Exception):
@@ -166,30 +190,132 @@ async def recognize(offset, audio, run, disconnected=None):
         yield offset, audio, result
 
 
-async def transcribe(request, file, model, language, srt, infer):
-    async def run(audio):
-        return await run_in_threadpool(infer, model, audio, language, srt)
+def segment(number, start, end, text, offset):
+    """Whisper segment. The engine exposes no token probabilities, so those fields are neutral."""
+    data = text.encode()
+    return {
+        "id": number,
+        "seek": offset * 100 // RATE,
+        "start": start / 1000,
+        "end": end / 1000,
+        "text": text,
+        "tokens": [],
+        "temperature": 0.0,
+        "avg_logprob": 0.0,
+        "compression_ratio": len(data) / len(zlib.compress(data)),
+        "no_speech_prob": 0.0,
+    }
 
-    lines = []
+
+async def transcribe(request, file, model, language, fmt, granularities, infer):
+    timed = fmt in ("srt", "vtt", "verbose_json")
+
+    async def run(audio):
+        return await run_in_threadpool(infer, model, audio, language, timed)
+
+    texts = []
+    segments = []
+    words = []
+    spoken = Counter()
     last = 0
+    samples = 0
     with closing(chunks(file)) as stream:
         while (item := await run_in_threadpool(next, stream, None)) is not None:
+            samples = item[0] + len(item[1])
             async for offset, audio, result in recognize(*item, run, request.is_disconnected):
-                if not srt:
-                    if result["text"]:
-                        sep = "" if result.get("language") in ("zh", "ja") else " "
-                        lines.append((sep if lines else "") + result["text"])
+                if result["text"]:
+                    sep = "" if result.get("language") in ("zh", "ja") else " "
+                    texts.append((sep if texts else "") + result["text"])
+                    spoken[result.get("language")] += len(audio)
+                if not timed:
                     continue
                 for a, b, text in cues(result, len(audio) / RATE):
                     start = max(last, round((offset / RATE + a) * 1000))
                     last = max(start + 1, round((offset / RATE + b) * 1000))
-                    lines.append(f"{len(lines) + 1}\n{timestamp(start)} --> {timestamp(last)}\n{text}\n")
-    if srt:
+                    segments.append(segment(len(segments), start, last, text, offset))
+                if not result.get("alignmentError"):
+                    words += [
+                        {
+                            "word": word["text"],
+                            "start": round(offset / RATE + word["start"], 3),
+                            "end": round(offset / RATE + word["end"], 3),
+                        }
+                        for word in result.get("words", [])
+                    ]
+    text = "".join(texts)
+    if fmt == "text":
+        return PlainTextResponse(text + "\n")
+    if fmt in ("srt", "vtt"):
+        return subtitles(segments, fmt)
+    if fmt == "json":
+        return {"text": text}
+    code = language or (spoken.most_common(1)[0][0] if spoken else None)
+    out = {
+        "task": "transcribe",
+        "language": LANGUAGES.get(code, code or ""),
+        "duration": round(samples / RATE, 3),
+        "text": text,
+    }
+    if "segment" in granularities:
+        out["segments"] = segments
+    if "word" in granularities:
+        out["words"] = words
+    return out
+
+
+def subtitles(segments, fmt):
+    lines = []
+    for item in segments:
+        start, end = (timestamp(round(item[k] * 1000)) for k in ("start", "end"))
+        if fmt == "srt":
+            lines.append(f"{item['id'] + 1}\n{start} --> {end}\n{item['text']}\n")
+        else:
+            start, end = start.replace(",", "."), end.replace(",", ".")
+            lines.append(f"{start} --> {end}\n{html.escape(item['text'], quote=False)}\n")
+    if fmt == "srt":
         return Response("\n".join(lines), media_type="application/x-subrip; charset=utf-8")
-    return {"text": "".join(lines)}
+    return Response("\n".join(["WEBVTT\n", *lines]), media_type="text/vtt; charset=utf-8")
 
 
-async def handle(request, infer, reserve):
+def model_list(inventory, configured):
+    """Describe installed models by their public names, in OpenAI format."""
+    names = {**MODELS, WHISPER: configured}
+    return {
+        name: {"id": name, "object": "model", "created": 0, "owned_by": "earforge"}
+        for name, key in names.items()
+        if inventory[key]["have"] == inventory[key]["size"]
+    }
+
+
+def check_options(form):
+    """Validate optional fields. Return the format and timestamp granularities."""
+    for key in form:
+        if key not in FIELDS:
+            raise RequestError("Unsupported parameter.", 400, key)
+        if key not in GRANULARITIES and len(form.getlist(key)) != 1:
+            raise RequestError("Repeated parameter.", 400, key)
+        if key != "file" and not all(isinstance(value, str) for value in form.getlist(key)):
+            raise RequestError("Expected a text field.", 400, key)
+    fmt = form.get("response_format", "json")
+    if fmt not in FORMATS:
+        raise RequestError(f"Choose {', '.join(FORMATS)}.", 400, "response_format")
+    try:
+        valid = 0 <= float(form.get("temperature", "0")) <= 1
+    except ValueError:
+        valid = False
+    if not valid:
+        raise RequestError("Expected a number from 0 to 1.", 400, "temperature")
+    if form.get("stream", "false").lower() not in ("false", "0"):
+        raise RequestError("Streaming responses are unavailable. Use the WebSocket API.", 400, "stream")
+    granularities = {value for key in GRANULARITIES for value in form.getlist(key)}
+    if granularities and fmt != "verbose_json":
+        raise RequestError("Requires response_format=verbose_json.", 400, GRANULARITIES[0])
+    if not granularities <= {"word", "segment"}:
+        raise RequestError("Choose word or segment.", 400, GRANULARITIES[0])
+    return fmt, granularities or {"segment"}
+
+
+async def handle(request, infer, reserve, configured):
     try:
         if request.headers.get("content-type", "").partition(";")[0].lower() != "multipart/form-data":
             raise RequestError("Expected multipart/form-data.")
@@ -199,38 +325,36 @@ async def handle(request, infer, reserve):
             request.headers, limited_body(request), max_files=1, max_fields=12, max_part_size=4096
         ).parse()
         try:
-            for key in form:
-                if key not in ("file", "model", "language", "response_format"):
-                    raise RequestError("Unsupported parameter.", 400, key)
-                if len(form.getlist(key)) != 1:
-                    raise RequestError("Repeated parameter.", 400, key)
+            fmt, granularities = check_options(form)
             file = form.get("file")
             if not isinstance(file, UploadFile) or not file.size:
                 raise RequestError("A non-empty audio or video file is required.")
             model = form.get("model")
-            if model not in MODELS:
-                raise RequestError("Choose nano, transcribe, q4 or large-q4.", 400, "model")
+            key = configured if model == WHISPER else MODELS.get(model)
+            if key is None:
+                raise RequestError("Choose nano, transcribe, q4, large-q4 or whisper-1.", 400, "model")
             language = form.get("language")
             if language is not None and language not in LANGUAGES:
                 raise RequestError("Unsupported language code.", 400, "language")
-            fmt = form.get("response_format", "json")
-            if fmt not in ("json", "srt"):
-                raise RequestError("Choose json or srt.", 400, "response_format")
-            async with reserve({"model": MODELS[model]}):
-                return await transcribe(request, file.file, MODELS[model], language, fmt == "srt", infer)
+            async with reserve({"model": key}):
+                return await transcribe(request, file.file, key, language, fmt, granularities, infer)
         finally:
             await form.close()
     except MultiPartException as exc:
         error = RequestError(exc.message)
     except RequestError as exc:
         error = exc
+    return error_response(error)
+
+
+def error_response(error, code=None):
     return JSONResponse(
         {
             "error": {
                 "message": str(error),
                 "type": "invalid_request_error" if error.status < 500 else "server_error",
                 "param": error.param,
-                "code": None,
+                "code": code,
             }
         },
         status_code=error.status,

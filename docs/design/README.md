@@ -46,7 +46,7 @@ Spike 003 selected B as the baseline for both public endpoints. Python handles s
 
 | Input | Initial contract | Output |
 |---|---|---|
-| File (001, implemented) | Multipart with file, model=nano, optional language and response_format | JSON with text by default, or SRT |
+| File (001, implemented) | Multipart with file, model, optional language and response_format | JSON with text by default, plain text, SRT, VTT or verbose JSON |
 | Dictation (002, implemented) | Custom WebSocket with 16 kHz mono PCM | Revisable partials and ordered final results |
 
 The nano alias selects Cohere Nano Q4 on CPU. See the [file API](../../README.md#whisper-compatible-file-transcription). The WebUI uses the [public WebSocket](../../README.md#continuous-dictation) for live sessions and scheduled file chunks. The legacy /api/speech route remains available.

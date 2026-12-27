@@ -789,10 +789,32 @@ async def transcribe_stream(ws: WebSocket):
         batch.live.exit()
 
 
-@app.post(transcriptions.PATH)
-async def transcribe_file(request: Request):
+def require_api(request):
     if not runtime.settings.get()["apiEnabled"] and not (
         same_origin(request) and request.headers.get("x-earforge") == "1"
     ):
         raise HTTPException(403, "External Whisper API is disabled")
-    return await transcriptions.handle(request, infer_file, runtime.reserve)
+
+
+@app.post(transcriptions.PATH)
+async def transcribe_file(request: Request):
+    require_api(request)
+    configured = str(runtime.settings.get()["model"])
+    return await transcriptions.handle(request, infer_file, runtime.reserve, configured)
+
+
+@app.get("/v1/models")
+def api_models(request: Request):
+    require_api(request)
+    items = transcriptions.model_list(catalog.inventory(), runtime.settings.get()["model"])
+    return {"object": "list", "data": list(items.values())}
+
+
+@app.get("/v1/models/{name}")
+def api_model(request: Request, name: str):
+    require_api(request)
+    items = transcriptions.model_list(catalog.inventory(), runtime.settings.get()["model"])
+    if name not in items:
+        error = transcriptions.RequestError("Model not found or not installed.", 404, "model")
+        return transcriptions.error_response(error, "model_not_found")
+    return items[name]

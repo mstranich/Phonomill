@@ -131,12 +131,12 @@ For subtitles, add `response_format="srt"` to the request. The SDK then returns 
 | API base URL | `http://127.0.0.1:8001/v1` |
 | Full endpoint for clients that take a URL | `POST http://127.0.0.1:8001/v1/audio/transcriptions` |
 | API key | Use `local` if required. Earforge ignores the key. |
-| Model | `nano` or `q4` selects Cohere Nano Q4. `transcribe` or `large-q4` selects Cohere 2B Q4. |
+| Model | `nano` or `q4` selects Cohere Nano Q4. `transcribe` or `large-q4` selects Cohere 2B Q4. `whisper-1` uses the model selected in Settings. |
 | Input | Multipart `file` and `model`. Send one file per request. |
-| Optional output | `response_format=json` returns a `text` field. `response_format=srt` returns UTF-8 subtitles. |
+| Optional output | `response_format=json` returns a `text` field. `text` returns plain text, `srt` and `vtt` return UTF-8 subtitles, and `verbose_json` adds segment or word timestamps. |
 | Optional language | `ar de el en es fr it ja ko nl pl pt vi zh`. Omit the field to detect language per chunk. |
 
-For HTTP clients, choose file transcription and enter the model name manually. The model is required. Clients locked to `whisper-1` will receive HTTP 400. This endpoint uses the Whisper request format with local Cohere models. It returns one complete response without speaker labels or model discovery. File uploads use CPU and verbatim mode even if the WebUI uses CUDA. The server shares one recognition configuration, so switching clients may reload a model.
+For HTTP clients, choose file transcription and select a model from `/v1/models` or enter its name manually. The model is required. Clients locked to `whisper-1` use the model selected in Settings. `prompt` and `temperature` are accepted and ignored. This endpoint uses the Whisper request format with local Cohere models. It returns one complete response without speaker labels. File uploads use CPU and verbatim mode even if the WebUI uses CUDA. The server shares one recognition configuration, so switching clients may reload a model.
 
 ### Files, privacy and limits
 
