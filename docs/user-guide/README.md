@@ -167,6 +167,33 @@ Read each **partial** as a replacement for the current turn. Keep only **final**
 
 For integration, use the [Earforge WebSocket protocol](../../README.md#continuous-dictation). A client that only supports multipart HTTP can use file transcription.
 
+## OpenAI Realtime transcription (`WS /v1/realtime`)
+
+Earforge also exposes `WS /v1/realtime?intent=transcription` compatible with the OpenAI Python SDK for live transcription. The custom `/v1/audio/transcriptions` WebSocket stays unchanged.
+
+### Supported subset
+
+- **Client events**: `session.update`, `input_audio_buffer.append`, `input_audio_buffer.commit`, `input_audio_buffer.clear`.
+- **Server events**: `session.created`, `session.updated`, `input_audio_buffer.speech_started`, `input_audio_buffer.speech_stopped`, `input_audio_buffer.committed`, `input_audio_buffer.cleared`, `conversation.item.input_audio_transcription.delta`, `.completed`, `.failed`, and `error`.
+- **Audio**: base64 mono PCM16 little-endian at `24000` Hz (default) or `16000` Hz (extension). Stateful resampling keeps output invariant to chunk splitting.
+- **Models & language**: same names as the file API (`nano`, `q4`, `transcribe`, `large-q4`, and `whisper-1` for the model selected in Settings). `prompt` is accepted and ignored.
+- **Turn detection**: `server_vad` (default) or `null` (manual commit). `semantic_vad` is rejected.
+
+### Differences from OpenAI
+
+- Only `session.type="transcription"` is supported.
+- Uses the device configured in Settings (CPU or CUDA), unlike the file API which always runs on CPU.
+- `server_vad` uses fixed thresholds from `earforge.streaming.Turns` (`prefix_padding_ms=510`, `silence_duration_ms=990`, `threshold=0.5`) and always reports these effective values in `session.updated`.
+- Deltas are emitted only after two consecutive partials agree on a word prefix, so text never repeats or retracts. If the final transcript differs, `completed` carries the authoritative text.
+- Model and audio format can change only while no audio is buffered or processing; language changes apply from the next turn.
+- API keys are ignored. Access follows the same `apiEnabled`, network scope, and origin checks as the other endpoints.
+
+### Example
+
+~~~powershell
+uv run --locked python examples/realtime_mic.py --url ws://127.0.0.1:8001/v1 --model whisper-1
+~~~
+
 ## Process a batch
 
 Open **Batch** in the side bar to queue files. **Add files** and **Add folder** pick from the desktop app; a browser shows one sentence that files are added from the desktop app. A progress bar shows the percentage done. **Pause** a job between chunks, **Resume** to continue and **Cancel** to drop it. Finished, failed and cancelled jobs collect in a **Finished** section with **Open in Editor**, **Retry**, **Replace** and **Remove**. Drag a row or focus it and press Alt+Up or Alt+Down to reorder waiting files; the running file stays first.

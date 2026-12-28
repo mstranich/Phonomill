@@ -183,19 +183,32 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
             <b>Unload when idle</b>
             <small>Frees memory and keeps the files.</small>
           </div>
-          <select
-            [(ngModel)]="draftIdle"
-            (ngModelChange)="onDeviceOrIdleChange()"
-            name="idleSeconds"
-            aria-label="Unload when idle"
-          >
-            <option [ngValue]="600">After 10 minutes</option>
-            <option [ngValue]="1">Immediately</option>
-            <option [ngValue]="0">Never</option>
-            @if (draftIdle !== 600 && draftIdle !== 1 && draftIdle !== 0) {
-              <option [ngValue]="draftIdle">After {{ draftIdle }} s</option>
+          <div class="row">
+            <select
+              [(ngModel)]="draftIdleMode"
+              (ngModelChange)="onIdleChange()"
+              name="idleMode"
+              aria-label="Unload when idle"
+            >
+              <option value="600">After 10 minutes</option>
+              <option value="1">Immediately</option>
+              <option value="0">Never</option>
+              <option value="custom">Custom (minutes)</option>
+            </select>
+            @if (draftIdleMode === 'custom') {
+              <input
+                type="number"
+                min="1"
+                max="1440"
+                [(ngModel)]="draftIdleMinutes"
+                (change)="onIdleChange()"
+                name="idleMinutes"
+                aria-label="Unload after minutes"
+                style="width: 84px"
+              />
+              <span>min</span>
             }
-          </select>
+          </div>
         </div>
       </section>
 
@@ -567,9 +580,9 @@ export class SettingsComponent implements OnInit {
     if (src?.decoderGpu != null) this.draftDecoderGpu = Boolean(src.decoderGpu);
     if (src?.threads != null) this.draftThreads = Number(src.threads) || 4;
     if (saved?.settings?.idleSeconds != null) {
-      this.draftIdle = saved.settings.idleSeconds;
+      this.setIdleDraft(saved.settings.idleSeconds);
     } else if (st?.idleSeconds != null) {
-      this.draftIdle = st.idleSeconds;
+      this.setIdleDraft(st.idleSeconds);
     }
     this.requiresReload.set(Boolean(saved?.requiresReload));
   }
@@ -621,6 +634,30 @@ export class SettingsComponent implements OnInit {
   protected async loadSpecificModel(key: string): Promise<void> {
     this.draftModel = key;
     await this.load();
+  }
+
+  protected draftIdleMode: '600' | '1' | '0' | 'custom' = '600';
+  protected draftIdleMinutes = 10;
+
+  private setIdleDraft(seconds: number): void {
+    this.draftIdle = seconds;
+    if (seconds === 600 || seconds === 1 || seconds === 0) {
+      this.draftIdleMode = String(seconds) as '600' | '1' | '0';
+    } else {
+      this.draftIdleMode = 'custom';
+      this.draftIdleMinutes = Math.max(1, Math.min(1440, Math.round(seconds / 60)));
+    }
+  }
+
+  protected onIdleChange(): void {
+    if (this.draftIdleMode === 'custom') {
+      const mins = Math.max(1, Math.min(1440, Math.round(Number(this.draftIdleMinutes) || 1)));
+      this.draftIdleMinutes = mins;
+      this.draftIdle = mins * 60;
+    } else {
+      this.draftIdle = Number(this.draftIdleMode);
+    }
+    this.onSettingChange();
   }
 
   protected onSettingChange(): void {

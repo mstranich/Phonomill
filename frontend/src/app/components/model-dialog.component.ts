@@ -1,5 +1,14 @@
 import { A11yModule } from '@angular/cdk/a11y';
-import { Component, ElementRef, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  ViewChild,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { EngineClient } from '../services/engine-client.service';
 import { PackageClient } from '../services/package-client.service';
@@ -117,14 +126,24 @@ import { PackageClient } from '../services/package-client.service';
 
           <label class="row">
             <span class="fill"><b>Unload when idle</b></span>
-            <select aria-label="Unload when idle" [(ngModel)]="draftIdle" name="idle">
-              <option [ngValue]="600">After 10 minutes</option>
-              <option [ngValue]="1">Immediately</option>
-              <option [ngValue]="0">Never</option>
-              @if (draftIdle !== 600 && draftIdle !== 1 && draftIdle !== 0) {
-                <option [ngValue]="draftIdle">After {{ draftIdle }} s</option>
-              }
+            <select aria-label="Unload when idle" [(ngModel)]="draftIdleMode" name="idleMode">
+              <option value="600">After 10 minutes</option>
+              <option value="1">Immediately</option>
+              <option value="0">Never</option>
+              <option value="custom">Custom (minutes)</option>
             </select>
+            @if (draftIdleMode === 'custom') {
+              <input
+                type="number"
+                min="1"
+                max="1440"
+                [(ngModel)]="draftIdleMinutes"
+                name="idleMinutes"
+                aria-label="Unload after minutes"
+                style="width: 84px"
+              />
+              <span>min</span>
+            }
           </label>
 
           <small>{{ runningSummary() }}</small>
@@ -223,7 +242,7 @@ export class ModelDialogComponent {
           typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
-        this.syncDraft();
+        untracked(() => this.syncDraft());
         void this.packages.refresh();
         if (!dlg.open) {
           if (typeof dlg.showModal === 'function') {
@@ -240,6 +259,9 @@ export class ModelDialogComponent {
     });
   }
 
+  protected draftIdleMode: '600' | '1' | '0' | 'custom' = '600';
+  protected draftIdleMinutes = 10;
+
   protected syncDraft(): void {
     const st = this.engine.engine();
     const src = st?.loaded ?? st?.selected;
@@ -249,7 +271,23 @@ export class ModelDialogComponent {
     this.draftHalf = src?.half != null ? Boolean(src.half) : true;
     this.draftDecoderGpu = src?.decoderGpu != null ? Boolean(src.decoderGpu) : true;
     this.draftThreads = Number(src?.threads ?? 4) || 4;
-    this.draftIdle = st?.idleSeconds ?? 600;
+    const idle = st?.idleSeconds ?? 600;
+    this.draftIdle = idle;
+    if (idle === 600 || idle === 1 || idle === 0) {
+      this.draftIdleMode = String(idle) as '600' | '1' | '0';
+    } else {
+      this.draftIdleMode = 'custom';
+      this.draftIdleMinutes = Math.max(1, Math.min(1440, Math.round(idle / 60)));
+    }
+  }
+
+  private resolvedIdleSeconds(): number {
+    if (this.draftIdleMode === 'custom') {
+      const mins = Math.max(1, Math.min(1440, Math.round(Number(this.draftIdleMinutes) || 1)));
+      this.draftIdleMinutes = mins;
+      return mins * 60;
+    }
+    return Number(this.draftIdleMode);
   }
 
   protected modelLabel(key: string): string {
@@ -277,7 +315,7 @@ export class ModelDialogComponent {
       half: useGpu ? this.draftHalf : false,
       decoderGpu: useGpu ? this.draftDecoderGpu : false,
       threads: Math.max(1, Math.min(64, Number(this.draftThreads) || 4)),
-      idleSeconds: Math.max(0, Number(this.draftIdle) || 0),
+      idleSeconds: this.resolvedIdleSeconds(),
     });
     if (ok) {
       this.close();

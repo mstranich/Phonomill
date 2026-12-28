@@ -23,7 +23,19 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import autostart, batch, catalog, online, projects, recent, service, streaming, transcriptions, watch
+from . import (
+    autostart,
+    batch,
+    catalog,
+    online,
+    projects,
+    realtime,
+    recent,
+    service,
+    streaming,
+    transcriptions,
+    watch,
+)
 from .bergamot import Translator
 from .catalog import ROOT
 from .media import Expired, refs
@@ -785,6 +797,27 @@ async def transcribe_stream(ws: WebSocket):
     batch.live.enter()
     try:
         await streaming.session(ws, infer, runtime.reserve)
+    finally:
+        batch.live.exit()
+
+
+@app.websocket(realtime.PATH)
+async def transcribe_realtime(ws: WebSocket):
+    cfg = runtime.settings.get()
+    client_host = ws.client.host if ws.client else None
+    if not service.is_client_allowed(
+        client_host,
+        lan_enabled=bool(cfg["lanEnabled"]),
+        internet_enabled=bool(cfg["internetEnabled"]),
+    ):
+        return await ws.close(code=4403)
+    if not same_origin(ws):
+        return await ws.close(code=4403)
+    if not cfg["apiEnabled"] and not ws.headers.get("origin"):
+        return await ws.close(code=4403)
+    batch.live.enter()
+    try:
+        await realtime.session(ws, infer, runtime.reserve, runtime.settings.get)
     finally:
         batch.live.exit()
 

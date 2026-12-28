@@ -1,5 +1,5 @@
 ---
-status: planned
+status: complete
 created: 2026-12-26
 priority: high
 depends_on:
@@ -16,16 +16,16 @@ Let clients written for OpenAI Realtime transcription send live audio to Earforg
 
 ## Acceptance criteria
 
-- [ ] The OpenAI Python SDK connects to `/v1/realtime?intent=transcription`, configures a session, streams audio and receives deltas and the completed transcript with only its base URL, key and model changed.
-- [ ] The server sends `session.created` on connection and answers `session.update` with `session.updated`, containing the effective configuration. It accepts `session.type="transcription"` only.
-- [ ] Models use the same names as the file API, including `whisper-1` for the model selected in Settings. `language` accepts the same codes. `prompt` is accepted and ignored.
-- [ ] Audio arrives as base64 PCM16 little endian, mono, at 24 kHz by default. A declared rate of 16 kHz is accepted as an extension. Resampling keeps its state between messages, so results do not depend on how the client splits the audio.
-- [ ] `turn_detection: null` waits for `input_audio_buffer.commit`. `server_vad`, the default, commits at pauses and reports speech start and stop. Both modes support several turns per connection, and `input_audio_buffer.clear` discards uncommitted audio.
-- [ ] Every turn has a unique `item_id`, shared by its `committed`, `delta` and `completed` or `failed` events. Clients can append deltas in order, and sent text is never repeated or withdrawn by a later delta. `completed` carries the authoritative transcript.
-- [ ] Invalid JSON, audio, order or options produce an `error` event with the client's `event_id` when supplied, and the session remains usable. A failed turn produces `failed` and does not affect the next one.
-- [ ] Access follows the existing API switch, network scope and origin checks. Message size, buffered audio and queued work are bounded. Disconnecting releases the worker reservation.
-- [ ] Tests cover the SDK against a real local server, both turn modes, message splitting, both sample rates, revised partials, errors and disconnection. Record time to first delta and from end of speech to `completed`, on CPU and CUDA.
-- [ ] Document the supported subset, a microphone example and the differences from OpenAI. Existing file API and WebSocket tests still pass.
+- [x] The OpenAI Python SDK connects to `/v1/realtime?intent=transcription`, configures a session, streams audio and receives deltas and the completed transcript with only its base URL, key and model changed.
+- [x] The server sends `session.created` on connection and answers `session.update` with `session.updated`, containing the effective configuration. It accepts `session.type="transcription"` only.
+- [x] Models use the same names as the file API, including `whisper-1` for the model selected in Settings. `language` accepts the same codes. `prompt` is accepted and ignored.
+- [x] Audio arrives as base64 PCM16 little endian, mono, at 24 kHz by default. A declared rate of 16 kHz is accepted as an extension. Resampling keeps its state between messages, so results do not depend on how the client splits the audio.
+- [x] `turn_detection: null` waits for `input_audio_buffer.commit`. `server_vad`, the default, commits at pauses and reports speech start and stop. Both modes support several turns per connection, and `input_audio_buffer.clear` discards uncommitted audio.
+- [x] Every turn has a unique `item_id`, shared by its `committed`, `delta` and `completed` or `failed` events. Clients can append deltas in order, and sent text is never repeated or withdrawn by a later delta. `completed` carries the authoritative transcript.
+- [x] Invalid JSON, audio, order or options produce an `error` event with the client's `event_id` when supplied, and the session remains usable. A failed turn produces `failed` and does not affect the next one.
+- [x] Access follows the existing API switch, network scope and origin checks. Message size, buffered audio and queued work are bounded. Disconnecting releases the worker reservation.
+- [x] Tests cover the SDK against a real local server, both turn modes, message splitting, both sample rates, revised partials, errors and disconnection. Record time to first delta and from end of speech to `completed`, on CPU and CUDA.
+- [x] Document the supported subset, a microphone example and the differences from OpenAI. Existing file API and WebSocket tests still pass.
 
 ## Protocol
 
@@ -65,11 +65,11 @@ Let clients written for OpenAI Realtime transcription send live audio to Earforg
 
 ## Plan
 
-- [ ] Capture the SDK's actual connection and event sequence as test fixtures.
-- [ ] Add session handling, audio conversion and manual turns with `completed`.
-- [ ] Add stable deltas and `server_vad`.
-- [ ] Add limits, errors and disconnection tests.
-- [ ] Measure latency, write the microphone example and update the documentation.
+- [x] Capture the SDK's actual connection and event sequence as test fixtures.
+- [x] Add session handling, audio conversion and manual turns with `completed`.
+- [x] Add stable deltas and `server_vad`.
+- [x] Add limits, errors and disconnection tests.
+- [x] Measure latency, write the microphone example and update the documentation.
 
 ## Out of scope
 
