@@ -14,9 +14,27 @@ def is_supported() -> bool:
     return os.name == "nt" or os.name == "posix"
 
 
+def _stable_scoop_exe(exe: Path) -> Path:
+    """Prefer the stable Scoop `current` junction over a versioned directory."""
+    if os.name != "nt":
+        return exe
+    # Typical Scoop layout: <scoop>/apps/earforge/<version>/earforge-gui.exe
+    # Keep the path unresolved so junctions like `current` stay intact.
+    if exe.parent.name.lower() == "current":
+        return exe
+    current_candidate = exe.parent.parent / "current" / exe.name
+    if current_candidate.is_file():
+        return current_candidate
+    return exe
+
+
 def command_line() -> str:
-    serve_py = Path(__file__).resolve().parent.parent / "serve.py"
     exe = Path(sys.executable)
+    if getattr(sys, "frozen", False):
+        if os.name == "nt":
+            exe = _stable_scoop_exe(exe)
+        return f'"{exe}" --tray'
+    serve_py = Path(__file__).resolve().parent.parent / "serve.py"
     if os.name == "nt":
         pythonw = exe.with_name("pythonw.exe")
         if pythonw.is_file():

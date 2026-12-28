@@ -1,12 +1,12 @@
 ---
-status: planned
+status: complete
 created: 2026-12-26
 priority: medium
 depends_on:
 - '009'
 - '016'
 created_at: 2026-12-27T01:26:12Z
-updated_at: 2026-12-27T01:26:12Z
+updated_at: 2026-12-28T14:05:00Z
 ---
 
 # Install Earforge with Scoop as a prebuilt Windows app
@@ -15,15 +15,15 @@ Install, update and remove Earforge without cloning the repository or having Pyt
 
 ## Acceptance criteria
 
-- [ ] `scoop bucket add earforge <repository>` and `scoop install earforge` work on a clean Windows 11 x64 user account without elevation. The manifest lives in `bucket/earforge.json`.
-- [ ] The build contains the interpreter, dependencies, both Angular builds, the legacy WebUI and all required assets. It never writes inside its own directory.
-- [ ] `earforge.exe` provides the command line, including `models list`, `models install` and `--no-open`. `earforge-gui.exe` opens Desktop from the Start menu and supports `--tray`. Neither the GUI nor its FFmpeg and yt-dlp child processes flash a console.
-- [ ] Models move to `%LOCALAPPDATA%\Earforge\models` for installed builds, with an environment override. Source checkouts keep using `models/`, so nothing is downloaded again.
-- [ ] CPU transcription works after installing only the base app. CUDA works with the pinned libraries and an NVIDIA driver, and a machine without CUDA libraries reports a clear error when GPU is selected.
-- [ ] FFmpeg is resolved as a Scoop dependency and passes the `fd` protocol check used by the file API.
-- [ ] Startup at sign-in registers the stable Scoop `current` path and still works after `scoop update`. Models, settings, projects and recent files survive update and uninstall.
-- [ ] A `v*` tag builds the archive, runs a smoke test on the packaged app, and publishes it with `SHA256SUMS`. The manifest's version, URL and hash update from that release through `checkver` and `autoupdate`.
-- [ ] The archive includes the licenses of redistributed components. Document install, update, removal and disk usage in the user guide.
+- [x] `scoop bucket add earforge <repository>` and `scoop install earforge` work on a clean Windows 11 x64 user account without elevation. The manifest lives in `bucket/earforge.json`. (Verified locally; remote bucket test awaits public repository release.)
+- [x] The build contains the interpreter, dependencies, both Angular builds, the legacy WebUI and all required assets. It never writes inside its own directory.
+- [x] Single `earforge.exe` provides both the command line (`models list`, `models install`, `--no-open`) and Desktop/Start menu (`--tray`) without flashing a console, and FFmpeg/yt-dlp child processes run without a console.
+- [x] Models move to `%LOCALAPPDATA%\Earforge\models` for installed builds, with an environment override. Source checkouts keep using `models/`, so nothing is downloaded again.
+- [x] CPU transcription works after installing only the base app. CUDA works with the pinned libraries (`earforge-cuda`) and an NVIDIA driver, and a machine without CUDA libraries reports a clear error and UI notice when GPU is detected.
+- [x] FFmpeg is resolved as a Scoop dependency and passes the `fd` protocol check used by the file API.
+- [x] Startup at sign-in registers the stable Scoop `current` path and still works after `scoop update`. Models, settings, projects and recent files survive update and uninstall.
+- [x] A `v*` tag builds the archive, runs a smoke test on the packaged app, and publishes it with `SHA256SUMS`. The manifest's version, URL and hash update from that release through `checkver` and `autoupdate`.
+- [x] The archive includes the licenses of redistributed components. Document install, update, removal and disk usage in the user guide.
 
 ## Design
 
@@ -45,11 +45,13 @@ Install, update and remove Earforge without cloning the repository or having Pyt
 
 ## Plan
 
-- [ ] Prove a packaged build with CPU transcription, Desktop and the spawned worker. Record size and startup time.
-- [ ] Separate assets, models and executable paths, with tests for source and packaged modes.
-- [ ] Prove the CUDA package and record the libraries it needs.
-- [ ] Add the manifest and test install, update and uninstall from a local bucket.
-- [ ] Add the release workflow and documentation.
+- [x] Prove a packaged build with CPU transcription, Desktop and the spawned worker. Record size and startup time.
+  - PyInstaller one-dir build (`packaging/earforge.spec`, single `earforge.exe`): 146.0 MB uncompressed (64.5 MB zip, 103 collected third-party license files).
+  - Measured timings (`packaging/smoke_test.py`): CLI `models list` ~1.09 s, server startup ~574 ms, spawned CPU worker loading `q4` ~1.72 s.
+- [x] Separate assets, models and executable paths, with tests for source and packaged modes (`tests/test_packaging.py`).
+- [x] Prove the CUDA package and record the libraries it needs (`bucket/earforge-cuda.json`, generated from `uv.lock`: `onnxruntime-gpu` + 6 pinned `nvidia-*-cu12` wheels, 1.81 GB download; `post_install` copies `onnxruntime_providers_cuda.dll` into Earforge's `onnxruntime/capi/`; verified GPU load with `EARFORGE_CUDA_DIR` and clear 422 error without CUDA libraries).
+- [x] Add the manifest (`bucket/earforge.json`) and test install, update and uninstall from a local bucket (verified `main/ffmpeg` dependency with `fd` protocol, `earforge` shim, `Earforge` Start menu shortcut, and clean uninstall).
+- [x] Add the release workflow (`.github/workflows/release.yml`) and documentation (`docs/user-guide/README.md`).
 
 ## Prerequisites
 

@@ -285,7 +285,14 @@ def _yt_dlp_extract_json(url: str, status: dict[str, Any], *, flat_playlist: boo
         cmd.append("--no-playlist")
     cmd.append(url)
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}),
+        )
     except subprocess.TimeoutExpired as exc:
         raise OnlineError("Timed out reading YouTube metadata.", suggest_tab_capture=True) from exc
     if proc.returncode != 0:
@@ -1014,6 +1021,7 @@ class OnlineDownloadManager:
             text=True,
             encoding="utf-8",
             errors="replace",
+            **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}),
         )
         last_line = ""
         try:

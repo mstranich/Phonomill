@@ -567,6 +567,7 @@ def usage():
     busy = sum(max(0, b - max(a, t - 10)) for a, b in runs.copy())
     return {
         "gpu": nv.nvmlDeviceGetName(gpu) if gpu else None,
+        "cudaAvailable": bool(gpu and catalog.cuda_libraries_available()),
         "gpuBytes": used,
         "gpuPeakBytes": peak,
         "wasmBytes": None,

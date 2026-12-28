@@ -6,10 +6,11 @@ safely on headless systems and in unit tests.
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
-ICON_PATH = Path(__file__).resolve().parent.parent / "assets" / "earforge.ico"
+from .catalog import ROOT
+
+ICON_PATH = ROOT / "assets" / "earforge.ico"
 
 
 def _model_label(model_key: str | None) -> str:

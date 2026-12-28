@@ -1,7 +1,10 @@
 """Earforge local launcher and model installer."""
 
 import argparse
+import multiprocessing
+import os
 import socket
+import sys
 import threading
 import webbrowser
 
@@ -9,7 +12,27 @@ from earforge.catalog import FILES, install, inventory
 from earforge.settings import SettingsStore
 
 
+def _ensure_stdio():
+    """Windowed frozen builds have no console; attach to parent console if present."""
+    if os.name == "nt" and getattr(sys, "frozen", False) and sys.stdout is None:
+        try:
+            import ctypes
+
+            if ctypes.windll.kernel32.AttachConsole(-1):
+                sys.stdout = open("CONOUT$", "w", encoding="utf-8", errors="replace")  # noqa: SIM115
+                sys.stderr = open("CONOUT$", "w", encoding="utf-8", errors="replace")  # noqa: SIM115
+                return
+        except Exception:  # noqa: BLE001
+            pass
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+
+
 def main():
+    multiprocessing.freeze_support()
+    _ensure_stdio()
     parser = argparse.ArgumentParser(description="Earforge")
     parser.add_argument("-p", "--port", type=int, help="Port for --webui / --no-open mode")
     parser.add_argument(

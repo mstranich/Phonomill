@@ -14,11 +14,70 @@ from . import alignment
 from .catalog import MODELS, ROOT, SPEECH
 from .features import log_mel
 
-if os.name == "nt":
-    bins = list((Path(sys.prefix) / "Lib/site-packages/nvidia").glob("*/bin"))
-    os.environ["PATH"] = os.pathsep.join([*map(str, bins), os.environ["PATH"]])
-if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
-    ort.preload_dlls(directory="")
+
+def cuda_bin_dirs() -> list[Path]:
+    """Locate NVIDIA CUDA DLL directories for source and packaged installs."""
+    if os.name != "nt":
+        return []
+    dirs: list[Path] = []
+    seen: set[str] = set()
+
+    def _add(path: Path) -> None:
+        if path.is_dir():
+            key = str(path).lower()
+            if key not in seen:
+                seen.add(key)
+                dirs.append(path)
+
+    # 1. Explicit override
+    override = os.environ.get("EARFORGE_CUDA_DIR")
+    if override:
+        base = Path(override)
+        _add(base)
+        for p in base.glob("nvidia/*/bin"):
+            _add(p)
+        for p in base.glob("*/bin"):
+            _add(p)
+
+    # 2. Installed Scoop companion package: <scoop>/apps/earforge-cuda/current
+    exe_dir = Path(sys.executable).parent
+    for candidate in (
+        exe_dir / "cuda",
+        exe_dir / "_internal" / "nvidia",
+        exe_dir.parent.parent / "earforge-cuda" / "current",
+    ):
+        if candidate.is_dir():
+            _add(candidate)
+            for p in candidate.glob("nvidia/*/bin"):
+                _add(p)
+            for p in candidate.glob("*/bin"):
+                _add(p)
+
+    # 3. Standard Python virtualenv / site-packages
+    for p in (Path(sys.prefix) / "Lib/site-packages/nvidia").glob("*/bin"):
+        _add(p)
+
+    return dirs
+
+
+def _configure_cuda_dlls() -> None:
+    if os.name == "nt":
+        bins = cuda_bin_dirs()
+        if bins:
+            os.environ["PATH"] = os.pathsep.join([*map(str, bins), os.environ.get("PATH", "")])
+            for b in bins:
+                try:
+                    os.add_dll_directory(str(b))
+                except OSError:
+                    pass
+    if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
+        try:
+            ort.preload_dlls(directory="")
+        except Exception:  # noqa: BLE001 - CPU mode must still work without CUDA DLLs
+            pass
+
+
+_configure_cuda_dlls()
 MEL = np.fromfile(ROOT / "assets/mel_filters.bin", dtype="f4").reshape(128, 257).astype(float)
 TOK = json.loads((ROOT / "assets/tokenizer.json").read_text(encoding="utf8"))
 SPECIAL = set(TOK["special"])
@@ -30,8 +89,21 @@ def session(path, gpu, threads=4):
     opts.log_severity_level = 3
     opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
     provider = "CUDAExecutionProvider" if gpu else "CPUExecutionProvider"
-    s = ort.InferenceSession(str(path), sess_options=opts, providers=[provider])
+    try:
+        s = ort.InferenceSession(str(path), sess_options=opts, providers=[provider])
+    except Exception as exc:
+        if gpu:
+            raise RuntimeError(
+                "CUDAExecutionProvider unavailable. Install CUDA libraries "
+                "(for Scoop: `scoop install earforge-cuda`) or choose CPU."
+            ) from exc
+        raise
     if provider not in s.get_providers():
+        if gpu:
+            raise RuntimeError(
+                "CUDAExecutionProvider unavailable. Install CUDA libraries "
+                "(for Scoop: `scoop install earforge-cuda`) or choose CPU."
+            )
         raise RuntimeError(f"{provider} unavailable")
     s.disable_fallback()
     return s

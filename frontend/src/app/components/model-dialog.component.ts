@@ -91,20 +91,24 @@ import { PackageClient } from '../services/package-client.service';
                 type="radio"
                 name="d"
                 value="cuda"
-                [disabled]="!hasGpu()"
+                [disabled]="!canUseGpu()"
                 [(ngModel)]="draftDevice"
               />
               <span>
                 <b>GPU</b>
                 <small>{{
-                  hasGpu() ? 'Faster, uses NVIDIA memory' : 'No NVIDIA GPU detected'
+                  canUseGpu()
+                    ? 'Faster, uses NVIDIA memory'
+                    : hasGpu()
+                      ? 'NVIDIA GPU detected — install earforge-cuda (scoop install earforge-cuda)'
+                      : 'No NVIDIA GPU detected'
                 }}</small>
               </span>
               <small></small>
             </label>
           </fieldset>
 
-          @if (draftDevice === 'cuda' && hasGpu()) {
+          @if (draftDevice === 'cuda' && canUseGpu()) {
             <fieldset [disabled]="!!activeDownload()">
               <legend>GPU options</legend>
               <label class="row">
@@ -199,6 +203,9 @@ export class ModelDialogComponent {
   private triggerEl: HTMLElement | null = null;
 
   protected readonly hasGpu = computed(() => Boolean(this.engine.usage()?.gpu));
+  protected readonly canUseGpu = computed(
+    () => this.hasGpu() && this.engine.usage()?.cudaAvailable !== false,
+  );
 
   protected readonly activeDownload = computed(() => {
     const prog = this.packages.progress();

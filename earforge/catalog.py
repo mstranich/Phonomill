@@ -3,21 +3,93 @@
 import gzip
 import hashlib
 import json
+import os
 import shutil
+import sys
 import threading
 from pathlib import Path
 
 import httpx
 
-ROOT = Path(__file__).resolve().parent.parent
-MODELS = ROOT / "models"
-REGISTRY = json.loads((ROOT / "assets/translations.json").read_text())
+
+def is_frozen() -> bool:
+    """True when running from a packaged/frozen executable (e.g. PyInstaller)."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def cuda_libraries_available() -> bool:
+    """Check whether ONNX Runtime CUDA provider and NVIDIA CUDA DLLs are present."""
+    if os.name != "nt":
+        return True
+    capi = (
+        assets_root() / "onnxruntime" / "capi"
+        if is_frozen()
+        else Path(sys.prefix) / "Lib" / "site-packages" / "onnxruntime" / "capi"
+    )
+    if not (capi / "onnxruntime_providers_cuda.dll").is_file():
+        return False
+
+    search_dirs: list[Path] = []
+    override = os.environ.get("EARFORGE_CUDA_DIR")
+    if override:
+        base = Path(override)
+        search_dirs.extend([base, *base.glob("nvidia/*/bin"), *base.glob("*/bin")])
+    exe_dir = Path(sys.executable).parent
+    for candidate in (
+        exe_dir / "cuda",
+        exe_dir / "_internal" / "nvidia",
+        exe_dir.parent.parent / "earforge-cuda" / "current",
+    ):
+        if candidate.is_dir():
+            search_dirs.extend([candidate, *candidate.glob("nvidia/*/bin"), *candidate.glob("*/bin")])
+    search_dirs.extend((Path(sys.prefix) / "Lib" / "site-packages" / "nvidia").glob("*/bin"))
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry:
+            search_dirs.append(Path(entry))
+
+    return any(
+        (d / dll).is_file()
+        for d in search_dirs
+        for dll in ("cublas64_12.dll", "cudnn64_9.dll")
+    )
+
+
+def assets_root() -> Path:
+    """Read-only root containing assets/, frontend/dist/, index.html, etc."""
+    if is_frozen():
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass)
+        return Path(sys.executable).parent
+    return Path(__file__).resolve().parent.parent
+
+
+def models_dir() -> Path:
+    """Writable directory for downloaded models."""
+    override = os.environ.get("EARFORGE_MODELS_DIR")
+    if override:
+        return Path(override)
+    if is_frozen():
+        if os.name == "nt":
+            base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+            return Path(base) / "Earforge" / "models"
+        base = os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")
+        return Path(base) / "earforge" / "models"
+    return assets_root() / "models"
+
+
+ROOT = assets_root()
+MODELS = models_dir()
+REGISTRY = json.loads((ROOT / "assets/translations.json").read_text(encoding="utf-8"))
 FILES = {}
 IDENTITY = {}
 LOCK = threading.Lock()
 SPEECH = ("q4", "large-q4")
 for key in SPEECH:
-    spec = json.loads(Path(__file__).with_name(key + ".json").read_text())
+    spec_path = Path(__file__).with_name(key + ".json")
+    if not spec_path.is_file():
+        spec_path = ROOT / "earforge" / f"{key}.json"
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
     repo, revision = spec["url"].split("huggingface.co/", 1)[1].split("/resolve/")
     hashes = "".join(f"{name}:{info['sha256']}\n" for name, info in sorted(spec["files"].items()))
     IDENTITY[key] = {

@@ -1,0 +1,45 @@
+{
+    "version": "0.1.0",
+    "description": "Local speech transcription, diarization, subtitles, and translation app",
+    "homepage": "https://github.com/earforge/earforge",
+    "license": "MIT",
+    "depends": [
+        "main/ffmpeg"
+    ],
+    "suggest": {
+        "NVIDIA GPU acceleration": "earforge-cuda"
+    },
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/earforge/earforge/releases/download/v0.1.0/earforge-0.1.0-windows-x64.zip",
+            "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+    },
+    "bin": [
+        "earforge.exe"
+    ],
+    "shortcuts": [
+        [
+            "earforge.exe",
+            "Earforge"
+        ]
+    ],
+    "notes": [
+        "Models are stored in %LOCALAPPDATA%\\Earforge\\models (override with EARFORGE_MODELS_DIR).",
+        "User data (models, settings, projects, recent files) survives update and uninstall.",
+        "For NVIDIA GPU acceleration, also run: scoop install earforge-cuda"
+    ],
+    "checkver": {
+        "github": "https://github.com/earforge/earforge"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/earforge/earforge/releases/download/v$version/earforge-$version-windows-x64.zip",
+                "hash": {
+                    "url": "$baseurl/SHA256SUMS"
+                }
+            }
+        }
+    }
+}

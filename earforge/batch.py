@@ -243,6 +243,7 @@ def duration_of(media: Path):
             text=True,
             timeout=5,
             check=False,
+            **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}),
         )
         value = done.stdout.strip()
         return float(value) if value else None

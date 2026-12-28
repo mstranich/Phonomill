@@ -39,6 +39,10 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["earforge"]
 py-modules = ["serve"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+earforge = ["*.json"]
 
 [project.scripts]
 earforge = "serve:main"

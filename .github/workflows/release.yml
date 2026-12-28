@@ -1,0 +1,73 @@
+name: Release Windows Scoop Build
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Angular browser and desktop apps
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          npm ci
+          npm run build
+          npm run build:desktop
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python and dependencies
+        shell: pwsh
+        run: |
+          uv sync --frozen
+          uv pip install pyinstaller
+
+      - name: Build packaged Windows app with PyInstaller
+        shell: pwsh
+        run: |
+          .venv\Scripts\python.exe -m PyInstaller --noconfirm --clean packaging\earforge.spec
+          .venv\Scripts\python.exe packaging\collect_licenses.py dist\earforge\LICENSES
+
+      - name: Smoke test packaged app
+        shell: pwsh
+        run: |
+          .venv\Scripts\python.exe packaging\smoke_test.py dist\earforge\earforge.exe
+
+      - name: Package archive and SHA256SUMS
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          $zipName = "earforge-$version-windows-x64.zip"
+          $zipPath = "dist\$zipName"
+          Compress-Archive -Path dist\earforge\* -DestinationPath $zipPath -CompressionLevel Optimal
+          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Set-Content -NoNewline -Encoding ascii "dist\SHA256SUMS"
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ZIP_PATH=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ env.ZIP_PATH }}
+            dist/SHA256SUMS
+          generate_release_notes: true

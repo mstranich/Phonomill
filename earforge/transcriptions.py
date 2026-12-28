@@ -1,12 +1,15 @@
 """Local multipart transcription using the existing speech engine."""
 
 import html
+import os
 import re
 import subprocess
 import unicodedata
 import zlib
 from collections import Counter
 from contextlib import closing
+
+_NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 import numpy as np
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
@@ -82,7 +85,9 @@ def chunks(file):
         "pipe:1",
     ]
     try:
-        proc = subprocess.Popen(args, stdin=file, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(
+            args, stdin=file, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_NO_WINDOW
+        )
     except FileNotFoundError as exc:
         raise RequestError("Install FFmpeg with the fd protocol on PATH.", 503, None) from exc
     with proc:

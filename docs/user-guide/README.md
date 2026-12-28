@@ -12,7 +12,42 @@ Turn a local audio or video file into a transcript or a subtitle file. For a fir
 | Process many files without watching each one | [Process a batch](#process-a-batch) |
 | Fix a failed request | [Troubleshooting](#troubleshooting) |
 
-## Start Earforge on Windows
+## Install with Scoop (Windows)
+
+Install Earforge on Windows 11 x64 without Python, uv, Node.js or elevation. Scoop also installs FFmpeg from the `main` bucket as a dependency.
+
+~~~powershell
+scoop bucket add earforge https://github.com/earforge/earforge
+scoop install earforge
+~~~
+
+For NVIDIA GPU acceleration (CUDA 12), install the companion CUDA package:
+
+~~~powershell
+scoop install earforge-cuda
+~~~
+
+### Launch, update and remove
+
+- **Desktop app**: Open **Earforge** from the Start menu (`earforge.exe`), or run `earforge --tray` to start minimized in the system tray.
+- **Command line**: Run `earforge models list`, `earforge models install q4`, or `earforge --no-open`.
+- **Update**: `scoop update earforge` (and `scoop update earforge-cuda` if installed).
+- **Remove**: `scoop uninstall earforge` (and `scoop uninstall earforge-cuda`).
+
+Models are stored in `%LOCALAPPDATA%\Earforge\models` (override with `EARFORGE_MODELS_DIR`). Models, settings, projects, batch queues and recent files are kept outside the Scoop app directory and survive both updates and uninstallation.
+
+### Disk usage
+
+| Component | Approximate size |
+|---|---|
+| Base app (`earforge`) | ~146 MB installed (~65 MB download) |
+| CUDA 12 libraries + provider (`earforge-cuda`, optional) | ~2.7 GB installed (~1.8 GB download) |
+| Cohere Nano Q4 (`q4`) | ~522 MB |
+| Cohere Transcribe 2B (`large-q4`) | ~2.55 GB |
+| Speaker embedding (`voice`) | ~27 MB |
+| Translation runtime (`rt`) + one language pair | ~5–55 MB |
+
+## Start Earforge on Windows (from source)
 
 Run commands from the Earforge project folder in PowerShell. If Earforge is already running, use the address printed by its launcher and skip to your task.
 

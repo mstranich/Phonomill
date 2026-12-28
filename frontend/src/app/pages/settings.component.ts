@@ -104,8 +104,11 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
           <div>
             <b>Run on</b>
             <small>
-              @if (hasGpu()) {
+              @if (canUseGpu()) {
                 NVIDIA GPU detected. The CPU leaves it free for other programs.
+              } @else if (hasGpu()) {
+                NVIDIA GPU detected, but CUDA libraries are not installed. Run
+                <code>scoop install earforge-cuda</code> to enable GPU.
               } @else {
                 No NVIDIA GPU detected. Runs on the CPU.
               }
@@ -118,12 +121,12 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
             name="device"
           >
             <option value="cpu">CPU</option>
-            @if (hasGpu()) {
+            @if (canUseGpu()) {
               <option value="cuda">GPU</option>
             }
           </select>
         </div>
-        @if (draftDevice === 'cuda' && hasGpu()) {
+        @if (draftDevice === 'cuda' && canUseGpu()) {
           <div class="field">
             <div>
               <b>Encoder precision</b>
@@ -505,6 +508,9 @@ export class SettingsComponent implements OnInit {
   }
 
   protected readonly hasGpu = computed(() => Boolean(this.engine.usage()?.gpu));
+  protected readonly canUseGpu = computed(
+    () => this.hasGpu() && this.engine.usage()?.cudaAvailable !== false,
+  );
 
   protected readonly storageMb = computed(() => {
     const bytes = this.store.recordings().reduce((sum, t) => sum + (t.audioBytes ?? 0), 0);

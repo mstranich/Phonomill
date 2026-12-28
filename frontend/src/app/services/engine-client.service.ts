@@ -59,6 +59,7 @@ export interface SettingsResponse {
 
 export interface UsageStatus {
   gpu: string | null;
+  cudaAvailable?: boolean;
   gpuBytes: number | null;
   gpuPeakBytes: number | null;
   wasmBytes: number | null;
