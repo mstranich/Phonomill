@@ -1,45 +1,45 @@
 {
-    "version": "0.1.0",
-    "description": "Local speech transcription, diarization, subtitles, and translation app",
-    "homepage": "https://github.com/mstranich/Phonomill",
-    "license": "MIT",
-    "depends": [
-        "main/ffmpeg"
-    ],
-    "suggest": {
-        "NVIDIA GPU acceleration": "phonomill-cuda"
-    },
-    "architecture": {
-        "64bit": {
-            "url": "https://github.com/mstranich/Phonomill/releases/download/v0.1.0/phonomill-0.1.0-windows-x64.zip",
-            "hash": "0000000000000000000000000000000000000000000000000000000000000000"
-        }
-    },
-    "bin": [
-        "phonomill.exe"
-    ],
-    "shortcuts": [
-        [
-            "phonomill.exe",
-            "Phonomill"
-        ]
-    ],
-    "notes": [
-        "Models are stored in %LOCALAPPDATA%\\Phonomill\\models (override with PHONOMILL_MODELS_DIR).",
-        "User data (models, settings, projects, recent files) survives update and uninstall.",
-        "For NVIDIA GPU acceleration, also run: scoop install phonomill-cuda"
-    ],
-    "checkver": {
-        "github": "https://github.com/mstranich/Phonomill"
-    },
-    "autoupdate": {
-        "architecture": {
-            "64bit": {
-                "url": "https://github.com/mstranich/Phonomill/releases/download/v$version/phonomill-$version-windows-x64.zip",
-                "hash": {
-                    "url": "$baseurl/SHA256SUMS"
-                }
-            }
-        }
+  "version": "0.1.0",
+  "description": "Local speech transcription, diarization, subtitles, and translation app",
+  "homepage": "https://github.com/mstranich/Phonomill",
+  "license": "MIT",
+  "depends": [
+    "main/ffmpeg"
+  ],
+  "suggest": {
+    "NVIDIA GPU acceleration": "phonomill-cuda"
+  },
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/mstranich/Phonomill/releases/download/v0.1.0/phonomill-0.1.0-windows-x64.zip",
+      "hash": "67e591cd950632f9237c72a0727bbfed786d8d1cdd0b275bc62103081a2f82ec"
     }
+  },
+  "bin": [
+    "phonomill.exe"
+  ],
+  "shortcuts": [
+    [
+      "phonomill.exe",
+      "Phonomill"
+    ]
+  ],
+  "notes": [
+    "Models are stored in %LOCALAPPDATA%\\Phonomill\\models (override with PHONOMILL_MODELS_DIR).",
+    "User data (models, settings, projects, recent files) survives update and uninstall.",
+    "For NVIDIA GPU acceleration, also run: scoop install phonomill-cuda"
+  ],
+  "checkver": {
+    "github": "https://github.com/mstranich/Phonomill"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/mstranich/Phonomill/releases/download/v$version/phonomill-$version-windows-x64.zip",
+        "hash": {
+          "url": "$baseurl/SHA256SUMS"
+        }
+      }
+    }
+  }
 }
