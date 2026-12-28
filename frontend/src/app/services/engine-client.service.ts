@@ -82,7 +82,7 @@ export interface RunTimingStats {
 export class EngineClient {
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly headers = new HttpHeaders({ 'X-Earforge': '1' });
+  private readonly headers = new HttpHeaders({ 'X-Phonomill': '1' });
 
   readonly engine = signal<EngineStatus | null>(null);
   readonly usage = signal<UsageStatus | null>(null);
@@ -92,6 +92,7 @@ export class EngineClient {
   readonly dialogOpen = signal(false);
   readonly lastTiming = signal<RunTimingStats | null>(null);
   readonly rightNotice = signal<string>('');
+  readonly apiEnabled = signal(false);
 
   openModelDialog(): void {
     this.error.set(null);
@@ -116,13 +117,19 @@ export class EngineClient {
           forkJoin({
             engine: this.http.get<EngineStatus>('/api/engine').pipe(catchError(() => of(null))),
             usage: this.http.get<UsageStatus>('/api/usage').pipe(catchError(() => of(null))),
+            service: this.http
+              .get<{ apiEnabled?: boolean }>('/api/service')
+              .pipe(catchError(() => of(null))),
           }),
         ),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(({ engine, usage }) => {
+      .subscribe(({ engine, usage, service }) => {
         this.engine.set(engine);
         this.usage.set(usage);
+        if (service !== null) {
+          this.apiEnabled.set(Boolean(service.apiEnabled));
+        }
         this.offline.set(engine === null && usage === null);
       });
   }

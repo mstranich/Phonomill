@@ -1,41 +1,41 @@
 {
     "version": "0.1.0",
     "description": "Local speech transcription, diarization, subtitles, and translation app",
-    "homepage": "https://github.com/earforge/earforge",
+    "homepage": "https://github.com/mstranich/Phonomill",
     "license": "MIT",
     "depends": [
         "main/ffmpeg"
     ],
     "suggest": {
-        "NVIDIA GPU acceleration": "earforge-cuda"
+        "NVIDIA GPU acceleration": "phonomill-cuda"
     },
     "architecture": {
         "64bit": {
-            "url": "https://github.com/earforge/earforge/releases/download/v0.1.0/earforge-0.1.0-windows-x64.zip",
+            "url": "https://github.com/mstranich/Phonomill/releases/download/v0.1.0/phonomill-0.1.0-windows-x64.zip",
             "hash": "0000000000000000000000000000000000000000000000000000000000000000"
         }
     },
     "bin": [
-        "earforge.exe"
+        "phonomill.exe"
     ],
     "shortcuts": [
         [
-            "earforge.exe",
-            "Earforge"
+            "phonomill.exe",
+            "Phonomill"
         ]
     ],
     "notes": [
-        "Models are stored in %LOCALAPPDATA%\\Earforge\\models (override with EARFORGE_MODELS_DIR).",
+        "Models are stored in %LOCALAPPDATA%\\Phonomill\\models (override with PHONOMILL_MODELS_DIR).",
         "User data (models, settings, projects, recent files) survives update and uninstall.",
-        "For NVIDIA GPU acceleration, also run: scoop install earforge-cuda"
+        "For NVIDIA GPU acceleration, also run: scoop install phonomill-cuda"
     ],
     "checkver": {
-        "github": "https://github.com/earforge/earforge"
+        "github": "https://github.com/mstranich/Phonomill"
     },
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "https://github.com/earforge/earforge/releases/download/v$version/earforge-$version-windows-x64.zip",
+                "url": "https://github.com/mstranich/Phonomill/releases/download/v$version/phonomill-$version-windows-x64.zip",
                 "hash": {
                     "url": "$baseurl/SHA256SUMS"
                 }

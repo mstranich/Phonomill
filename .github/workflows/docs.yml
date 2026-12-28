@@ -1,0 +1,48 @@
+name: Documentation
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - docs/**
+      - docs-site/**
+      - zensical.toml
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+    inputs:
+      worktree-guide:
+        description: "Publish the manual from main instead of the latest stable tag"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/configure-pages@v6
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: astral-sh/setup-uv@v10.3.2
+      - run: uv run docs-site/build.py ${{ inputs.worktree-guide && '--worktree-guide' || '' }}
+      - run: uvx zensical@0.0.73 build --clean --strict
+      - run: uv run docs-site/build.py --finalize
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: artifacts/docs-site/site
+      - uses: actions/deploy-pages@v5
+        id: deployment

@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from earforge import alignment, app, catalog, engine
-from earforge.bergamot import Translator
+from phonomill import alignment, app, catalog, engine
+from phonomill.bergamot import Translator
 
-client = TestClient(app.app, headers={"x-earforge": "1"})
+client = TestClient(app.app, headers={"x-phonomill": "1"})
 
 
 def installed(*keys):

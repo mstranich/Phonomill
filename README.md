@@ -1,6 +1,6 @@
-# Earforge
+# Phonomill
 
-Earforge is a local speech transcription and video subtitling tool under development. A desktop window hosts the same app. The Batch area queues files and folders, transcribes them in order and recovers after a restart.
+Phonomill is a local speech transcription and video subtitling tool under development. A desktop window hosts the same app. The Batch area queues files and folders, transcribes them in order and recovers after a restart.
 
 [User guide](docs/user-guide/README.md) · [Visual design](docs/design/README.md) · [LeanSpec board](specs/README.md) · [Research](docs/research/README.md)
 
@@ -32,9 +32,9 @@ With uv on PATH, run these commands from the repository root.
 
 ```powershell
 uv sync --locked
-uv run earforge models list
-uv run earforge models install q4 large-q4 voice rt en-es es-en
-uv run --locked --offline earforge
+uv run phonomill models list
+uv run phonomill models install q4 large-q4 voice rt en-es es-en
+uv run --locked --offline phonomill
 ```
 
 The listed models use about 3.2 GB in addition to the Python environment. You can install packages individually. Each Cohere speech package includes both encoders, the decoder and the aligner. The installer reuses matching revisions in the Hugging Face cache when available. It downloads missing files to temporary storage and checks file size and hashes when supplied by the catalog.
@@ -87,7 +87,7 @@ This endpoint implements a subset of the Whisper file API. Recognition runs in v
 
 Run `uv run --locked python examples/stream.py --language en` with the server on port 8001. The [example client](examples/stream.py) streams the bundled WAV at playback speed. See the [user guide](docs/user-guide/README.md#stream-audio) for setup.
 
-Connect to `ws://127.0.0.1:8001/v1/audio/transcriptions`. This is an Earforge WebSocket protocol. The multipart HTTP endpoint at the same path remains compatible with file clients.
+Connect to `ws://127.0.0.1:8001/v1/audio/transcriptions`. This is an Phonomill WebSocket protocol. The multipart HTTP endpoint at the same path remains compatible with file clients.
 
 | Direction | Message |
 |---|---|
@@ -102,14 +102,14 @@ Read and send concurrently. Silence or a forced quiet cut commits a turn. The se
 
 ## Architecture
 
-- `serve.py` starts FastAPI and exposes the CLI. `earforge/app.py` serves only the WebUIs, public assets and API. Models, Python sources and the repository remain private.
+- `serve.py` starts FastAPI and exposes the CLI. `phonomill/app.py` serves only the WebUIs, public assets and API. Models, Python sources and the repository remain private.
 - The WebUI uses the public WebSocket API for files, microphone and tab audio. The browser keeps capture, resampling, local playback, file scheduling, saved segments and rendering. It sends PCM without uploading a second copy of the video. The legacy `/api/speech` route remains available.
-- `earforge/streaming.py` handles live voice activity, turn boundaries, partial revisions and final timestamps. File HTTP and WebSocket requests share inference and the retry policy in `earforge/transcriptions.py`.
-- `earforge/runtime.py` owns the speech process. The WebUI reads `GET /api/engine` and sends `POST /api/load` (for example `{"model":"q4","gpu":false,"idleSeconds":600}`) or `POST /api/unload` with `X-Earforge: 1`. Status distinguishes the selected settings from the loaded worker and reports its PID, RSS and VRAM in bytes when available. A busy worker defers unloading until all reservations finish. Explicit Load returns 409 during active jobs.
-- `earforge/batch.py` owns the recoverable queue: ordered jobs, one worker, atomic state, checkpointed resume and per-job project and SRT output.
-- `earforge/engine.py` computes log-Mel features, runs ONNX inference and KV-cached decoding, checks repetitions, detects language, aligns words with ONNX and computes WeSpeaker embeddings. The server keeps one active recognition configuration and serializes inference to limit memory use. Alignment and WeSpeaker run on CPU. The browser groups and names speakers.
-- `earforge/alignment.py` aligns words directly on NumPy tensors. `earforge/bergamot.py` hosts the pinned Bergamot WebAssembly module in Wasmtime and uses the existing Mozilla translation packages. The UI requests translations over HTTP and preserves sentence order.
-- `earforge/catalog.py` manages installation and local inventory. Cohere catalogs pin model revisions. The translation registry, Recursive font and examples ship locally.
+- `phonomill/streaming.py` handles live voice activity, turn boundaries, partial revisions and final timestamps. File HTTP and WebSocket requests share inference and the retry policy in `phonomill/transcriptions.py`.
+- `phonomill/runtime.py` owns the speech process. The WebUI reads `GET /api/engine` and sends `POST /api/load` (for example `{"model":"q4","gpu":false,"idleSeconds":600}`) or `POST /api/unload` with `X-Phonomill: 1`. Status distinguishes the selected settings from the loaded worker and reports its PID, RSS and VRAM in bytes when available. A busy worker defers unloading until all reservations finish. Explicit Load returns 409 during active jobs.
+- `phonomill/batch.py` owns the recoverable queue: ordered jobs, one worker, atomic state, checkpointed resume and per-job project and SRT output.
+- `phonomill/engine.py` computes log-Mel features, runs ONNX inference and KV-cached decoding, checks repetitions, detects language, aligns words with ONNX and computes WeSpeaker embeddings. The server keeps one active recognition configuration and serializes inference to limit memory use. Alignment and WeSpeaker run on CPU. The browser groups and names speakers.
+- `phonomill/alignment.py` aligns words directly on NumPy tensors. `phonomill/bergamot.py` hosts the pinned Bergamot WebAssembly module in Wasmtime and uses the existing Mozilla translation packages. The UI requests translations over HTTP and preserves sentence order.
+- `phonomill/catalog.py` manages installation and local inventory. Cohere catalogs pin model revisions. The translation registry, Recursive font and examples ship locally.
 
 [Reproducible CPU experiments](docs/research/README.md) cover ONNX contracts, speaker attribution and Nano and 2B performance.
 
@@ -117,7 +117,7 @@ Read and send concurrently. Silence or a forced quiet cut commits a turn. The se
 
 ```powershell
 uv run --offline --locked python -m pytest -q tests
-uv run --offline --locked ruff check earforge tests serve.py
+uv run --offline --locked ruff check phonomill tests serve.py
 ```
 
 [CPU migration tests](docs/research/migration.md) cover the isolated server, translation models and WebUI. The file API integration test uses curl, FFmpeg and the OpenAI SDK against a temporary loopback server. Install q4 to run it.
@@ -125,7 +125,7 @@ uv run --offline --locked ruff check earforge tests serve.py
 For browser testing, use an isolated local server with the packages above, Chrome and a temporary Playwright profile. Set the URL to match your port.
 
 ```powershell
-$env:EARFORGE_TEST_URL = "http://localhost:8001"
+$env:PHONOMILL_TEST_URL = "http://localhost:8001"
 uv run --offline --locked python -X utf8 tests/browser.py
 ```
 
@@ -133,4 +133,4 @@ The test blocks external page requests, exercises the benchmark, inventory and s
 
 ## Credits
 
-Earforge builds on the UI and JavaScript modules from the [Earshot](https://github.com/rjwittams/earshot) Space under [Apache 2.0](LICENSE). Audio samples come from the upstream repository and were checked against Git LFS hashes. Models retain their original licenses, including Cohere Transcribe 2 and WeSpeaker ResNet34 (CC BY 4.0). See also [Bergamot](vendor/bergamot/LICENSE) and [Recursive](assets/recursive-OFL.txt).
+Phonomill builds on the UI and JavaScript modules from the [Earshot](https://github.com/rjwittams/earshot) Space under [Apache 2.0](LICENSE). Audio samples come from the upstream repository and were checked against Git LFS hashes. Models retain their original licenses, including Cohere Transcribe 2 and WeSpeaker ResNet34 (CC BY 4.0). See also [Bergamot](vendor/bergamot/LICENSE) and [Recursive](assets/recursive-OFL.txt).

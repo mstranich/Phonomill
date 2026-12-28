@@ -31,7 +31,7 @@ export interface LiveRecordingDoc extends LiveRecordingMeta {
   cues?: ProjectCue[];
 }
 
-const DB_NAME = 'earforge-live';
+const DB_NAME = 'phonomill-live';
 const STORE = 'recordings';
 
 /**

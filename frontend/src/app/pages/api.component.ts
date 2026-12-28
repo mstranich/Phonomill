@@ -94,7 +94,7 @@ type BusyAction = 'api' | 'lan' | 'internet' | 'port' | null;
           <div class="field">
             <div>
               <b>WebUI</b>
-              <small>Open Earforge in a browser on this computer.</small>
+              <small>Open Phonomill in a browser on this computer.</small>
             </div>
             <div class="copy-row">
               <code>{{ webuiUrl() }}</code>
@@ -271,51 +271,6 @@ type BusyAction = 'api' | 'lan' | 'internet' | 'port' | null;
     .tray-note {
       border-top: 1px solid var(--rule, #d9dce1);
     }
-    .switch {
-      position: relative;
-      width: 42px;
-      height: 24px;
-      border-radius: 999px;
-      border: 1px solid var(--graphite, #5f6670);
-      background: var(--paper, #f1f2f4);
-      padding: 0;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-    .switch:focus-visible {
-      outline: 2px solid var(--tape, #2b59c3);
-      outline-offset: 2px;
-    }
-    .switch:disabled {
-      opacity: 0.45;
-      cursor: default;
-    }
-    .switch.on {
-      background: var(--tape, #2b59c3);
-      border-color: var(--tape, #2b59c3);
-    }
-    .switch .knob {
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      background: var(--card, #ffffff);
-      border: 1px solid var(--graphite, #5f6670);
-    }
-    .switch.on .knob {
-      border-color: transparent;
-      transform: translateX(18px);
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      .switch {
-        transition: background 0.15s ease, border-color 0.15s ease;
-      }
-      .switch .knob {
-        transition: transform 0.15s ease;
-      }
-    }
     .port-row,
     .copy-row {
       display: flex;
@@ -389,7 +344,7 @@ export class ApiComponent implements OnInit {
 
   private readonly http = inject(HttpClient);
   private readonly engine = inject(EngineClient);
-  private readonly headers = new HttpHeaders({ 'X-Earforge': '1' });
+  private readonly headers = new HttpHeaders({ 'X-Phonomill': '1' });
 
   protected readonly status = signal<ServiceStatus | null>(null);
   protected readonly loading = signal(true);
@@ -540,7 +495,7 @@ export class ApiComponent implements OnInit {
       const detail = typeof err.error?.detail === 'string' ? err.error.detail : '';
       if (detail) return `${fallback} ${detail}`;
       if (err.status === 0) {
-        return `${fallback} Check that Earforge is still running and try again.`;
+        return `${fallback} Check that Phonomill is still running and try again.`;
       }
       if (err.status === 409) {
         return `${fallback} That port is already in use. Choose another port and click Apply.`;

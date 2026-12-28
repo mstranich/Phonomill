@@ -9,10 +9,10 @@ from contextlib import contextmanager
 import pytest
 from fastapi.testclient import TestClient
 
-from earforge import batch
-from earforge.app import app
+from phonomill import batch
+from phonomill.app import app
 
-headers = {"X-Earforge": "1"}
+headers = {"X-Phonomill": "1"}
 
 
 @contextmanager
@@ -57,7 +57,7 @@ def make_wav(path, seconds=1.0):
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     """Queue state and media in tmp_path; two one-second chunk windows."""
-    monkeypatch.setenv("EARFORGE_BATCH_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("PHONOMILL_BATCH_DIR", str(tmp_path / "state"))
     clip = tmp_path / "clip.wav"
     make_wav(clip)
     other = tmp_path / "other.wav"
@@ -85,7 +85,7 @@ def wait_status(queue, job_id, status, timeout=20):
 
 
 def project(env, name="clip"):
-    return json.loads((env / f"{name}.earforge.json").read_text(encoding="utf-8"))
+    return json.loads((env / f"{name}.phonomill.json").read_text(encoding="utf-8"))
 
 
 def batch_doc(env):
@@ -116,7 +116,7 @@ def test_late_cancel_is_not_overwritten(env):
     gate.set()
     time.sleep(0.3)
     assert queue.job(job_id)["status"] == "cancelled"
-    assert not (env / "clip.earforge.json").exists()
+    assert not (env / "clip.phonomill.json").exists()
 
 
 # --- defect 3: pausing frees the worker; resume continues from checkpoint ----
@@ -168,7 +168,7 @@ def test_checkpoint_lives_in_batch_dir(env):
     while time.time() < deadline and not checkpoint.exists():
         time.sleep(0.05)
     assert checkpoint.exists()
-    assert not (env / "clip.earforge.json").exists()
+    assert not (env / "clip.phonomill.json").exists()
 
 
 def test_changed_file_fails_the_job(env):
@@ -188,7 +188,7 @@ def test_changed_file_fails_the_job(env):
 
 
 def test_existing_project_skips_output(env):
-    (env / "clip.earforge.json").write_text(
+    (env / "clip.phonomill.json").write_text(
         json.dumps(
             {
                 "version": 1,
@@ -442,7 +442,7 @@ def test_shutdown_during_inference_resumes_instead_of_failing(env):
 
 
 def test_unreadable_project_is_kept(env):
-    path = env / "clip.earforge.json"
+    path = env / "clip.phonomill.json"
     path.write_text('{"version": 99}', encoding="utf-8")
     runtime = FakeRuntime([{"words": words("a", 0.0), "text": "a"}])
     queue = batch.Queue(runtime=runtime, directory=env / "state")

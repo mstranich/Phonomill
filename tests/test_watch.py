@@ -3,8 +3,8 @@ import time
 import wave
 from pathlib import Path
 
-from earforge.batch import Queue
-from earforge.watch import Watcher
+from phonomill.batch import Queue
+from phonomill.watch import Watcher
 
 
 def _make_wav(path: Path, seconds: float = 0.2, rate: int = 16000) -> Path:
@@ -198,7 +198,7 @@ def test_disconnected_folder_recovers(tmp_path: Path):
 
 def test_outputs_written_beside_media(tmp_path: Path, monkeypatch):
     import numpy as np
-    from earforge import batch as batch_mod, projects
+    from phonomill import batch as batch_mod, projects
 
     folder = tmp_path / "media"
     media = _make_wav(folder / "clip.wav")

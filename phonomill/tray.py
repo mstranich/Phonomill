@@ -1,4 +1,4 @@
-"""System tray controller for the single-process Earforge app.
+"""System tray controller for the single-process Phonomill app.
 
 ``pystray`` and ``PIL`` are imported lazily so this module can be imported
 safely on headless systems and in unit tests.
@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 from .catalog import ROOT
 
-ICON_PATH = ROOT / "assets" / "earforge.ico"
+ICON_PATH = ROOT / "assets" / "phonomill.ico"
 
 
 def _model_label(model_key: str | None) -> str:
@@ -24,7 +24,7 @@ def _model_label(model_key: str | None) -> str:
 
 
 def build_icon_image(active_http: bool = False, model_loaded: bool = False):
-    """Load the Earforge app icon as a 64x64 RGBA image with optional status dot."""
+    """Load the Phonomill app icon as a 64x64 RGBA image with optional status dot."""
     from PIL import Image, ImageDraw
 
     size = 64
@@ -53,7 +53,7 @@ def build_icon_image(active_http: bool = False, model_loaded: bool = False):
 
 
 class TrayController:
-    """Manages the Earforge system tray icon and dynamic context menu."""
+    """Manages the Phonomill system tray icon and dynamic context menu."""
 
     def __init__(
         self,
@@ -85,7 +85,7 @@ class TrayController:
         return pystray.Menu(
             pystray.MenuItem(lambda _: self.status_text(), None, enabled=False),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Open Earforge", lambda *_: self._on_open_desktop(), default=True),
+            pystray.MenuItem("Open Phonomill", lambda *_: self._on_open_desktop(), default=True),
             pystray.MenuItem(
                 "Open WebUI",
                 lambda *_: self._on_open_webui(),
@@ -110,9 +110,9 @@ class TrayController:
                 model_loaded=bool(st.get("model_loaded")),
             )
             self._icon = pystray.Icon(
-                "earforge",
+                "phonomill",
                 image,
-                "Earforge",
+                "Phonomill",
                 menu=self._build_menu(),
             )
             self._icon.run_detached()

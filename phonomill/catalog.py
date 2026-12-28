@@ -30,7 +30,7 @@ def cuda_libraries_available() -> bool:
         return False
 
     search_dirs: list[Path] = []
-    override = os.environ.get("EARFORGE_CUDA_DIR")
+    override = os.environ.get("PHONOMILL_CUDA_DIR")
     if override:
         base = Path(override)
         search_dirs.extend([base, *base.glob("nvidia/*/bin"), *base.glob("*/bin")])
@@ -38,7 +38,7 @@ def cuda_libraries_available() -> bool:
     for candidate in (
         exe_dir / "cuda",
         exe_dir / "_internal" / "nvidia",
-        exe_dir.parent.parent / "earforge-cuda" / "current",
+        exe_dir.parent.parent / "phonomill-cuda" / "current",
     ):
         if candidate.is_dir():
             search_dirs.extend([candidate, *candidate.glob("nvidia/*/bin"), *candidate.glob("*/bin")])
@@ -66,15 +66,15 @@ def assets_root() -> Path:
 
 def models_dir() -> Path:
     """Writable directory for downloaded models."""
-    override = os.environ.get("EARFORGE_MODELS_DIR")
+    override = os.environ.get("PHONOMILL_MODELS_DIR")
     if override:
         return Path(override)
     if is_frozen():
         if os.name == "nt":
             base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-            return Path(base) / "Earforge" / "models"
+            return Path(base) / "Phonomill" / "models"
         base = os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")
-        return Path(base) / "earforge" / "models"
+        return Path(base) / "phonomill" / "models"
     return assets_root() / "models"
 
 
@@ -88,7 +88,7 @@ SPEECH = ("q4", "large-q4")
 for key in SPEECH:
     spec_path = Path(__file__).with_name(key + ".json")
     if not spec_path.is_file():
-        spec_path = ROOT / "earforge" / f"{key}.json"
+        spec_path = ROOT / "phonomill" / f"{key}.json"
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     repo, revision = spec["url"].split("huggingface.co/", 1)[1].split("/resolve/")
     hashes = "".join(f"{name}:{info['sha256']}\n" for name, info in sorted(spec["files"].items()))

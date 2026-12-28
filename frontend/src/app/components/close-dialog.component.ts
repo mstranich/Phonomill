@@ -16,7 +16,7 @@ interface ServiceSnapshot {
 }
 
 type CloseWindow = Window & {
-  __earforgeRequestClose?: () => void;
+  __phonomillRequestClose?: () => void;
 };
 
 @Component({
@@ -28,7 +28,7 @@ type CloseWindow = Window & {
       @if (open()) {
         <div class="dbody" cdkTrapFocus>
           <h1 id="close-title" style="font-size: 20px">
-            {{ confirming() ? 'Confirm quit' : 'Close Earforge' }}
+            {{ confirming() ? 'Confirm quit' : 'Close Phonomill' }}
           </h1>
 
           @if (processingActive()) {
@@ -54,7 +54,7 @@ type CloseWindow = Window & {
 
           @if (!processingActive() && !httpActive()) {
             <small>
-              Minimize to the system tray to keep Earforge ready in the background, or quit.
+              Minimize to the system tray to keep Phonomill ready in the background, or quit.
             </small>
           }
 
@@ -131,13 +131,13 @@ export class CloseDialogComponent implements OnInit, OnDestroy {
   };
 
   ngOnInit(): void {
-    (window as CloseWindow).__earforgeRequestClose = this.requestCloseHandler;
+    (window as CloseWindow).__phonomillRequestClose = this.requestCloseHandler;
   }
 
   ngOnDestroy(): void {
     const win = window as CloseWindow;
-    if (win.__earforgeRequestClose === this.requestCloseHandler) {
-      delete win.__earforgeRequestClose;
+    if (win.__phonomillRequestClose === this.requestCloseHandler) {
+      delete win.__phonomillRequestClose;
     }
   }
 

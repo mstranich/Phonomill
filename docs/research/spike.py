@@ -16,8 +16,8 @@ import numpy as np
 import psutil
 from playwright.async_api import async_playwright
 
-from earforge import streaming
-from earforge import transcriptions as api
+from phonomill import streaming
+from phonomill import transcriptions as api
 
 from .cpu import audio, e, root, save
 

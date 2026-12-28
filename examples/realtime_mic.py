@@ -1,4 +1,4 @@
-"""Stream live PCM16 audio from a microphone or WAV file to Earforge WS /v1/realtime."""
+"""Stream live PCM16 audio from a microphone or WAV file to Phonomill WS /v1/realtime."""
 
 from __future__ import annotations
 

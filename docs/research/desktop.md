@@ -27,7 +27,7 @@ Linux is NOT verified. The probe and the desktop build ran on Windows only; pywe
 ## Sources
 
 - docs/research/desktop_probe.py — probe and capability table
-- earforge/desktop.py — pywebview host, native bridge and storage
+- phonomill/desktop.py — pywebview host, native bridge and storage
 - frontend/src/app/platform/desktop-platform.adapter.ts — bridge and browser fallback
 - specs/008-desktop/README.md — acceptance criteria
 - docs/design/frontend.md — build targets

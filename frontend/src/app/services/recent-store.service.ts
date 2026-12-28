@@ -21,7 +21,7 @@ interface MediaRefResponse {
   url: string;
 }
 
-const REMOTE_STORAGE_KEY = 'earforge-remote-recent';
+const REMOTE_STORAGE_KEY = 'phonomill-remote-recent';
 
 export function isLocalHostname(hostname: string): boolean {
   const h = hostname.toLowerCase();
@@ -76,7 +76,7 @@ export class RecentStoreService {
     try {
       const res = await fetch(`/api/recent/${encodeURIComponent(item.id)}/open`, {
         method: 'POST',
-        headers: { 'X-Earforge': '1' },
+        headers: { 'X-Phonomill': '1' },
       });
       if (res.status === 404) {
         this.error.set(`"${item.name}" was not found on disk. Locate the file to reopen it.`);
@@ -130,7 +130,7 @@ export class RecentStoreService {
     try {
       const res = await fetch(`/api/recent/${encodeURIComponent(item.id)}/relocate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Earforge': '1' },
+        headers: { 'Content-Type': 'application/json', 'X-Phonomill': '1' },
         body: JSON.stringify({ ref }),
       });
       if (!res.ok) {
@@ -158,7 +158,7 @@ export class RecentStoreService {
     try {
       const res = await fetch(`/api/recent/${encodeURIComponent(item.id)}`, {
         method: 'DELETE',
-        headers: { 'X-Earforge': '1' },
+        headers: { 'X-Phonomill': '1' },
       });
       if (!res.ok && res.status !== 404) {
         throw new Error(`Could not remove "${item.name}" from recents (${res.status}).`);

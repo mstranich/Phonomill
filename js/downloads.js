@@ -184,7 +184,7 @@ export class StorePanel {
             return s;
         }), el("span", "", `Each square is ${fmtBytes(BLOCK)}`));
         const kept = await navigator.storage?.persisted?.().catch(() => false);
-        d.querySelector(".usage").textContent = `Earforge keeps ${fmtBytes(used)} on this device.`;
+        d.querySelector(".usage").textContent = `Phonomill keeps ${fmtBytes(used)} on this device.`;
         d.querySelector(".kept").textContent = kept ? "Browser data has persistent storage." : "The browser may clear saved transcripts and names when space runs low.";
         d.querySelector("[data-keep]").hidden = !!kept;
         for (const b of d.querySelectorAll("[data-ask]"))

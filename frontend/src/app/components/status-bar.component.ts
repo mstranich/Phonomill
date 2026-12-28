@@ -127,39 +127,64 @@ import { SpeechSessionService } from '../services/speech-session.service';
   styles: `
     .status {
       min-height: 36px;
-      border-top: 1px solid var(--rule);
-      background: var(--card);
+      border-top: 1px solid var(--status-border);
+      background: var(--status-bg);
+      color: var(--status-ink);
       padding: 0 24px;
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 8px;
       font-size: 13px;
     }
-    .status button {
+    .status > button,
+    .status .popover-host > button {
       position: relative;
-      min-height: 34px;
-      border: 0;
-      background: none;
-      padding: 4px 8px;
+      min-height: 26px;
+      border: 1px solid #4c4a47;
+      border-radius: 6px;
+      background: #605e5b;
+      color: #ffffff;
+      padding: 2px 10px;
       white-space: nowrap;
-      color: var(--ink);
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
     }
-    .status button:hover {
-      background: var(--tape-soft);
+    .status > button:hover,
+    .status .popover-host > button:hover {
+      background: #6f6d6a;
+      border-color: #555350;
     }
-    .status button:focus-visible {
-      outline-offset: -2px;
+    .status > button:active,
+    .status .popover-host > button:active {
+      transform: translateY(1px);
+      background: #52504d;
+      box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.35);
+    }
+    .status > button:focus-visible,
+    .status .popover-host > button:focus-visible {
+      outline: 2px solid var(--signal);
+      outline-offset: 2px;
     }
     .status > span:not(.popover-host):not(.fill) {
       padding: 0 8px;
     }
     .dot {
       display: inline-block;
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       margin-right: 8px;
-      background: var(--c, var(--graphite));
+      background: #35363a;
+      box-shadow:
+        inset 0 1px 2px rgb(0 0 0 / 0.85),
+        0 1px 0 rgb(255 255 255 / 0.35);
+    }
+    .dot[style*='--ok'],
+    .dot[style*='--signal'],
+    .dot[style*='--tape'] {
+      background: radial-gradient(circle at 38% 35%, #ff9b6a 0%, #ff3b00 58%, #c92200 100%);
+      box-shadow:
+        inset 0 1px 1px rgb(255 255 255 / 0.35),
+        0 0 6px rgb(255 59 0 / 0.85);
     }
     .popover-host {
       position: relative;

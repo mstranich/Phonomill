@@ -9,8 +9,8 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from earforge import app, catalog
-from earforge.runtime import Runtime
+from phonomill import app, catalog
+from phonomill.runtime import Runtime
 
 CPU = {"model": "q4", "gpu": False, "mode": "verbatim", "timestamps": False}
 PCM = np.full(16000, 0.1, dtype=np.float32)
@@ -20,7 +20,7 @@ PCM = np.full(16000, 0.1, dtype=np.float32)
 def server(monkeypatch):
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
     monkeypatch.setattr(app, "runtime", Runtime())
-    with TestClient(app.app, headers={"X-Earforge": "1"}) as client:
+    with TestClient(app.app, headers={"X-Phonomill": "1"}) as client:
         yield client
 
 
@@ -118,7 +118,7 @@ def test_incompatible_sessions_wait():
 
 
 def test_windows_dedicated_memory_filters_by_pid():
-    from earforge.windows_memory import Item, Value, total
+    from phonomill.windows_memory import Item, Value, total
 
     rows = [
         Item("pid_123_luid_A_phys_0", Value(0, 1024)),

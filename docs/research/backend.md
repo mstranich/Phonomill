@@ -65,7 +65,7 @@ All 299 CTC labels and 235 word spans agreed. Four pairs of tensors occupied 552
 
 The production path copies tensors to bytes, encodes base64, creates strings and serializes JSON to the pipe. Node parses the request and decodes into a Buffer with a Float32Array view. The empty-label control sends the full arrays and skips alignment. It approximates communication plus conversion costs and excludes the large response.
 
-The prototype handles this English vocabulary only. A decimal test already shows different labels for 3.14. Production parity would also require Unicode normalization, byte fallback, Chinese and Japanese token grouping and multilingual regression data. Keeping two aligners in production would duplicate that maintenance. Even a complete Python aligner leaves [startup](../../serve.py) and translation in `earforge/worker.mjs` at c5bc852 dependent on Node. A standalone CPU recognizer is feasible. Removing Node from the full installation would require a separate translation runtime or an optional worker with explicit feature discovery.
+The prototype handles this English vocabulary only. A decimal test already shows different labels for 3.14. Production parity would also require Unicode normalization, byte fallback, Chinese and Japanese token grouping and multilingual regression data. Keeping two aligners in production would duplicate that maintenance. Even a complete Python aligner leaves [startup](../../serve.py) and translation in `phonomill/worker.mjs` at c5bc852 dependent on Node. A standalone CPU recognizer is feasible. Removing Node from the full installation would require a separate translation runtime or an optional worker with explicit feature discovery.
 
 ## Reproduce
 

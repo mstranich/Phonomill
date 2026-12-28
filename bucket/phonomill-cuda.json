@@ -1,13 +1,13 @@
 {
     "version": "12.9",
-    "description": "Pinned NVIDIA CUDA 12 libraries for Earforge GPU acceleration",
-    "homepage": "https://github.com/earforge/earforge",
+    "description": "Pinned NVIDIA CUDA 12 libraries for Phonomill GPU acceleration",
+    "homepage": "https://github.com/mstranich/Phonomill",
     "license": {
         "identifier": "Proprietary",
         "url": "https://docs.nvidia.com/cuda/eula/index.html"
     },
     "notes": [
-        "Installed alongside Earforge for NVIDIA GPU acceleration.",
+        "Installed alongside Phonomill for NVIDIA GPU acceleration.",
         "Pinned wheels: onnxruntime-gpu=1.24.4, nvidia-cublas-cu12=12.9.2.10, nvidia-cudnn-cu12=9.29.0.40, nvidia-cuda-runtime-cu12=12.9.79, nvidia-cufft-cu12=11.4.1.4, nvidia-curand-cu12=10.3.10.19, nvidia-cuda-nvrtc-cu12=12.9.86"
     ],
     "architecture": {
@@ -33,9 +33,9 @@
         }
     },
     "post_install": [
-        "$earforge = appdir earforge",
-        "if ($earforge) {",
-        "    $capi = Join-Path $earforge 'current\\_internal\\onnxruntime\\capi'",
+        "$phonomill = appdir phonomill",
+        "if ($phonomill) {",
+        "    $capi = Join-Path $phonomill 'current\\_internal\\onnxruntime\\capi'",
         "    $src = Join-Path $dir 'onnxruntime\\capi\\onnxruntime_providers_cuda.dll'",
         "    if ((Test-Path $capi) -and (Test-Path $src)) {",
         "        Copy-Item -Force $src (Join-Path $capi 'onnxruntime_providers_cuda.dll')",
@@ -43,9 +43,9 @@
         "}"
     ],
     "pre_uninstall": [
-        "$earforge = appdir earforge",
-        "if ($earforge) {",
-        "    $dst = Join-Path $earforge 'current\\_internal\\onnxruntime\\capi\\onnxruntime_providers_cuda.dll'",
+        "$phonomill = appdir phonomill",
+        "if ($phonomill) {",
+        "    $dst = Join-Path $phonomill 'current\\_internal\\onnxruntime\\capi\\onnxruntime_providers_cuda.dll'",
         "    if (Test-Path $dst) { Remove-Item -Force $dst }",
         "}"
     ]

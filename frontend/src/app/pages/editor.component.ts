@@ -39,7 +39,7 @@ import {
   setText,
 } from '../utils/subtitles';
 
-const LIMITS_KEY = 'earforge-ng:cue-limits';
+const LIMITS_KEY = 'phonomill-ng:cue-limits';
 
 const LIMIT_FIELDS: Array<[keyof CueLimits, number, number]> = [
   ['maxLineChars', 12, 96],
@@ -89,7 +89,7 @@ function validLimits(limits: CueLimits): boolean {
               (change)="onLiveSourceChange($event)"
             >
               @if (speech.audioInputs().length === 0) {
-                <option value="mic:">Microphone: Default</option>
+                <option value="mic:">Default</option>
               } @else {
                 @for (mic of speech.audioInputs(); track mic.deviceId) {
                   <option [value]="'mic:' + mic.deviceId">{{ mic.label }}</option>
@@ -755,7 +755,7 @@ function validLimits(limits: CueLimits): boolean {
           <div class="row">
             <button
               type="button"
-              class="btn"
+              class="btn play"
               [disabled]="!session.objectUrl()"
               (click)="togglePlay()"
             >
@@ -2388,9 +2388,19 @@ export class EditorComponent implements OnInit {
     this.session.seek(turn.start);
   }
 
+  private thresholdDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
   protected onDiarizationThresholdChange(event: Event): void {
-    const value = Number((event.target as HTMLInputElement).value);
-    this.session.regroupSpeakers(value);
+    const raw = Number((event.target as HTMLInputElement).value);
+    const clamped = Math.max(0.15, Math.min(0.85, Number.isFinite(raw) ? raw : 0.42));
+    this.session.diarizationThreshold.set(clamped);
+    if (this.thresholdDebounceTimer !== null) {
+      clearTimeout(this.thresholdDebounceTimer);
+    }
+    this.thresholdDebounceTimer = setTimeout(() => {
+      this.thresholdDebounceTimer = null;
+      this.session.regroupSpeakers(clamped);
+    }, 1000);
   }
 
   protected onIncludeSpeakersInSrtToggle(event: Event): void {

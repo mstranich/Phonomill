@@ -2,7 +2,7 @@ export const LANGUAGES = ["ar","de","el","en","es","fr","it","ja","ko","nl","pl"
 export const VOICE_KEY = "voice";
 
 export async function api(path, data, method = data ? "POST" : "GET") {
-    const headers = {"X-Earforge":"1"};
+    const headers = {"X-Phonomill":"1"};
     let body = data;
     if (data && !ArrayBuffer.isView(data)) {
         headers["Content-Type"] = "application/json";
@@ -36,7 +36,7 @@ export const modelDownload = async url => {
 };
 
 export async function install(id, progress) {
-    const r = await fetch("/api/models/"+encodeURIComponent(id),{method:"POST",headers:{"X-Earforge":"1"}});
+    const r = await fetch("/api/models/"+encodeURIComponent(id),{method:"POST",headers:{"X-Phonomill":"1"}});
     if (!r.ok) throw Error("Cannot install "+id);
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let pending = "";

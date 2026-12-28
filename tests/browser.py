@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-BASE = os.environ.get("EARFORGE_TEST_URL", "http://127.0.0.1:8765")
+BASE = os.environ.get("PHONOMILL_TEST_URL", "http://127.0.0.1:8765")
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -57,7 +57,7 @@ def run():
         page.click("#engineBtn")
         page.wait_for_selector("#engine[open]")
         assert page.locator("#fsModel input").count() == 2
-        if os.getenv("EARFORGE_SHOTS"):
+        if os.getenv("PHONOMILL_SHOTS"):
             page.screenshot(path="models/modal.png")
         page.click("#engineApply")
         ready()
@@ -84,7 +84,7 @@ def run():
         page.wait_for_selector("#tview .tv-tr")
         assert "blogs" in page.locator(".tv-tr").first.inner_text().lower()
         print("Spanish:", page.locator(".tv-tr").first.inner_text()[:90], flush=True)
-        if os.getenv("EARFORGE_SHOTS"):
+        if os.getenv("PHONOMILL_SHOTS"):
             page.screenshot(path="models/ui.png")
         page.click("#unloadBtn")
         page.wait_for_function("document.querySelector('#modelStatus').textContent.includes('unloaded')")
@@ -111,7 +111,7 @@ def run():
             const pcm = new Float32Array(40*16000).fill(0.1);
             const states = [];
             await app.asr.transcribe(pcm, {language:"en", onSegment:async () => {
-                const response = await fetch("/api/unload", {method:"POST",headers:{"X-Earforge":"1"}});
+                const response = await fetch("/api/unload", {method:"POST",headers:{"X-Phonomill":"1"}});
                 states.push(await response.json());
             }});
             return states;

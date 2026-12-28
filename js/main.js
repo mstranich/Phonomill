@@ -1,5 +1,5 @@
 import { api } from "./modelstore.js";
-// Earforge WebUI. The Python service owns model sessions and files.
+// Phonomill WebUI. The Python service owns model sessions and files.
 import { snapshot, countModelsWith } from "./meters.js";
 import { openModels, Speech, Voice } from "./engine.js";
 import { keepInView } from "./popup.js";

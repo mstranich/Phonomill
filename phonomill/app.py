@@ -96,7 +96,7 @@ async def headers(req: Request, call_next):
         return JSONResponse({"detail": "Client IP not allowed by current network scope"}, 403)
     if req.method not in ("GET", "HEAD") and (
         not same_origin(req)
-        or (req.url.path != transcriptions.PATH and req.headers.get("x-earforge") != "1")
+        or (req.url.path != transcriptions.PATH and req.headers.get("x-phonomill") != "1")
     ):
         return JSONResponse({"detail": "Local requests only"}, 403)
     res = await call_next(req)
@@ -111,7 +111,7 @@ async def headers(req: Request, call_next):
     return res
 
 
-BUILD_MISSING = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Earforge</title>
+BUILD_MISSING = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Phonomill</title>
 <h1>The WebUI has not been built</h1>
 <p>Run <code>npm ci</code> and <code>npm run build:browser</code> or <code>npm run build:desktop</code> in <code>frontend</code>, then reload.</p>
 <p>The <a href="/legacy/">original WebUI</a> works without a build.</p></html>"""
@@ -825,7 +825,7 @@ async def transcribe_realtime(ws: WebSocket):
 
 def require_api(request):
     if not runtime.settings.get()["apiEnabled"] and not (
-        same_origin(request) and request.headers.get("x-earforge") == "1"
+        same_origin(request) and request.headers.get("x-phonomill") == "1"
     ):
         raise HTTPException(403, "External Whisper API is disabled")
 

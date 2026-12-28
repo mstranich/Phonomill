@@ -10,7 +10,7 @@ from time import sleep
 import uvicorn
 from playwright.sync_api import sync_playwright
 
-from earforge import app
+from phonomill import app
 
 from .cpu import configure, root, save
 from .voices import RATE, mix

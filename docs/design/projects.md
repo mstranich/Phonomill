@@ -1,12 +1,12 @@
 # Projects · 011
 
-[Card](../../specs/011-projects/README.md) · [Frontend](frontend.md) · `earforge/projects.py`
+[Card](../../specs/011-projects/README.md) · [Frontend](frontend.md) · `phonomill/projects.py`
 
 The JSON project is the source of truth for a transcript; SRT is an output.
 
 ## Schema (version 1)
 
-File: `<media name>.earforge.json` beside the media, or an Earforge folder in the
+File: `<media name>.phonomill.json` beside the media, or an Phonomill folder in the
 per-user data directory when the media folder is unknown or read-only.
 
 | Field | Type | Notes |
@@ -45,9 +45,9 @@ Angular client; the shared test vector proves both implementations agree.
 
 ## Naming and placement
 
-- Default: `<stem>.earforge.json` beside the media.
+- Default: `<stem>.phonomill.json` beside the media.
 - If another media file shares the stem, or the stem project already belongs to
-  different media (fingerprint mismatch), use `<media file name>.earforge.json`
+  different media (fingerprint mismatch), use `<media file name>.phonomill.json`
   so one file never steals the other's project.
 - If the folder is not writable, fall back to the per-user data directory; a name
   clash there is disambiguated by a hash of the media folder.
@@ -55,7 +55,7 @@ Angular client; the shared test vector proves both implementations agree.
 ## HTTP
 
 - `GET /api/media/{ref}/project` — same-origin checks of the media route; 404 when absent.
-- `PUT /api/media/{ref}/project` — `X-Earforge: 1` required, body limited to 16 MiB,
+- `PUT /api/media/{ref}/project` — `X-Phonomill: 1` required, body limited to 16 MiB,
   `revision` must match the stored revision else 409. Writes are atomic
   (temporary file in the same folder, flush, `os.replace`).
 

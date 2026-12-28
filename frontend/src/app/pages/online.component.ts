@@ -62,9 +62,15 @@ interface EpisodeItem {
           [ngModel]="query()"
           (ngModelChange)="query.set($event)"
         />
-        <button type="submit" class="btn primary" [disabled]="loading()">
-          {{ loading() ? 'Loading…' : submitLabel() }}
-        </button>
+        @if (!query().trim() && !loading()) {
+          <button type="button" class="btn primary" (click)="pasteFromClipboard()">
+            Paste
+          </button>
+        } @else {
+          <button type="submit" class="btn primary" [disabled]="loading()">
+            {{ loading() ? 'Loading…' : submitLabel() }}
+          </button>
+        }
       </form>
       <small>
         Nothing is requested until you search or preview a link. Downloads stay on this computer.
@@ -222,7 +228,7 @@ interface EpisodeItem {
                 <b>{{ effectiveMode() === 'editor' ? 'Save as folder & filename' : 'Destination folder' }}</b>
                 <small>
                   {{ effectiveMode() === 'editor'
-                    ? 'Creates name.earforge.json beside the downloaded file.'
+                    ? 'Creates name.phonomill.json beside the downloaded file.'
                     : 'All resulting files are saved in this folder.' }}
                 </small>
               </div>
@@ -233,7 +239,8 @@ interface EpisodeItem {
                   name="destDir"
                   aria-label="Destination folder"
                   placeholder="Destination folder"
-                  [(ngModel)]="destinationDir"
+                  [ngModel]="destinationDir()"
+                  (ngModelChange)="destinationDir.set($event)"
                 />
                 @if (platform.pickWatchFolder) {
                   <button type="button" class="btn" (click)="browseDestinationFolder()">
@@ -571,7 +578,7 @@ export class OnlineComponent implements OnInit {
   protected readonly autoOpenJobId = signal<string | null>(null);
   protected format: 'audio' | 'video' = 'audio';
   protected readonly targetMode = signal<'editor' | 'batch'>('editor');
-  protected destinationDir = '';
+  protected readonly destinationDir = signal('');
   protected filename = '';
   protected exportSrt = true;
   protected diarize = false;
@@ -665,8 +672,8 @@ export class OnlineComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     const st = await this.online.refreshStatus();
-    if (st?.storage?.downloadsDir && !this.destinationDir) {
-      this.destinationDir = st.storage.downloadsDir;
+    if (st?.storage?.downloadsDir && !this.destinationDir()) {
+      this.destinationDir.set(st.storage.downloadsDir);
     }
     await this.online.refreshDownloads();
   }
@@ -687,6 +694,17 @@ export class OnlineComponent implements OnInit {
   protected async searchPodcastsInstead(): Promise<void> {
     this.selectedSource.set('podcasts');
     await this.search();
+  }
+
+  protected async pasteFromClipboard(): Promise<void> {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) {
+        this.query.set(text);
+      }
+    } catch {
+      // Clipboard access denied or unavailable; ignore gracefully.
+    }
   }
 
   protected async search(): Promise<void> {
@@ -832,7 +850,7 @@ export class OnlineComponent implements OnInit {
         source: p.source,
         mode,
         format: this.format,
-        destinationDir: this.destinationDir.trim(),
+        destinationDir: this.destinationDir().trim(),
         filename: mode === 'editor' ? this.filename.trim() : undefined,
         items:
           p.items && p.items.length > 0
@@ -961,7 +979,7 @@ export class OnlineComponent implements OnInit {
 
   protected async browseDestinationFolder(): Promise<void> {
     const picked = await this.platform.pickWatchFolder?.();
-    if (picked) this.destinationDir = picked;
+    if (picked) this.destinationDir.set(picked);
   }
 
   private async readRssFeed(url: string): Promise<{ name: string; episodes: EpisodeItem[] }> {

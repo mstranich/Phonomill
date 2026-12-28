@@ -86,7 +86,7 @@ def probe(url, start):
         ]:
             r = client.post(
                 "/api/translate",
-                headers={"x-earforge": "1"},
+                headers={"x-phonomill": "1"},
                 json={"from": src, "to": dst, "texts": [text]},
             )
             assert r.raise_for_status().json()["texts"] == [expected], r.text
@@ -102,7 +102,7 @@ def run():
             d for d in env["PATH"].split(os.pathsep) if d and not shutil.which("node", path=d)
         )
         assert not shutil.which("node", path=env["PATH"])
-        exe = venv / ("Scripts/earforge.exe" if os.name == "nt" else "bin/earforge")
+        exe = venv / ("Scripts/phonomill.exe" if os.name == "nt" else "bin/phonomill")
         t = now()
         with subprocess.Popen(
             [exe, "--no-open", "--port", "0"], stdout=subprocess.PIPE, text=True, env=env
@@ -114,13 +114,13 @@ def run():
             monitor.start()
             try:
                 line = server.stdout.readline()
-                assert line.startswith("Serving Earforge"), line
+                assert line.startswith("Serving Phonomill"), line
                 url = line.split()[-1].rstrip("/").replace("localhost", "127.0.0.1")
                 probe(url, t)
                 print("API", stats, flush=True)
                 subprocess.run(
                     [sys.executable, "-X", "utf8", "tests/browser.py"],
-                    env={**os.environ, "EARFORGE_TEST_URL": url},
+                    env={**os.environ, "PHONOMILL_TEST_URL": url},
                     check=True,
                 )
                 print("WebUI", stats)

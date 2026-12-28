@@ -155,7 +155,7 @@ export class OnlineClientService {
   async searchYoutube(query: string): Promise<YouTubeSearchResponse> {
     const res = await fetch('/api/online/search', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Earforge': '1' },
+      headers: { 'Content-Type': 'application/json', 'X-Phonomill': '1' },
       body: JSON.stringify({ query, source: 'youtube' }),
     });
     const body = await res.json().catch(() => ({}));
@@ -171,7 +171,7 @@ export class OnlineClientService {
   ): Promise<OnlinePreview> {
     const res = await fetch('/api/online/preview', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Earforge': '1' },
+      headers: { 'Content-Type': 'application/json', 'X-Phonomill': '1' },
       body: JSON.stringify({ url, playlistMode }),
     });
     const body = await res.json().catch(() => ({}));
@@ -184,7 +184,7 @@ export class OnlineClientService {
   async startDownload(payload: StartOnlineDownloadPayload): Promise<OnlineDownloadJob> {
     const res = await fetch('/api/online/downloads', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Earforge': '1' },
+      headers: { 'Content-Type': 'application/json', 'X-Phonomill': '1' },
       body: JSON.stringify(payload),
     });
     const body = await res.json().catch(() => ({}));
@@ -199,7 +199,7 @@ export class OnlineClientService {
   async cancelDownload(id: string): Promise<void> {
     const res = await fetch(`/api/online/downloads/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
-      headers: { 'X-Earforge': '1' },
+      headers: { 'X-Phonomill': '1' },
     });
     if (res.ok) {
       const data = (await res.json()) as {
@@ -218,7 +218,7 @@ export class OnlineClientService {
   ): Promise<{ ref: string; name: string; url: string; size: number; video: boolean } | null> {
     const res = await fetch(`/api/online/downloads/${encodeURIComponent(id)}/open`, {
       method: 'POST',
-      headers: { 'X-Earforge': '1' },
+      headers: { 'X-Phonomill': '1' },
     });
     if (!res.ok) return null;
     return (await res.json()) as {
@@ -233,7 +233,7 @@ export class OnlineClientService {
   async clearFinishedDownloads(): Promise<void> {
     const res = await fetch('/api/online/downloads/clear', {
       method: 'POST',
-      headers: { 'X-Earforge': '1' },
+      headers: { 'X-Phonomill': '1' },
     });
     if (res.ok) {
       const data = (await res.json()) as {
@@ -250,7 +250,7 @@ export class OnlineClientService {
   async removeDownload(id: string): Promise<void> {
     const res = await fetch(`/api/online/downloads/${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: { 'X-Earforge': '1' },
+      headers: { 'X-Phonomill': '1' },
     });
     if (res.ok) {
       const data = (await res.json()) as {
@@ -267,7 +267,7 @@ export class OnlineClientService {
   async proxyFetch(url: string): Promise<Response> {
     return fetch('/api/online/proxy', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Earforge': '1' },
+      headers: { 'Content-Type': 'application/json', 'X-Phonomill': '1' },
       body: JSON.stringify({ url }),
     });
   }

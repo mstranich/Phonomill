@@ -44,19 +44,66 @@ class OnlineError(RuntimeError):
         self.code = code
 
 
+def _user_downloads_dir() -> Path:
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _GUID(ctypes.Structure):
+                _fields_ = [
+                    ("Data1", wintypes.DWORD),
+                    ("Data2", wintypes.WORD),
+                    ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8),
+                ]
+
+            # FOLDERID_Downloads = {374DE290-123F-4565-9164-39C4925E467B}
+            fid = _GUID(0x374DE290, 0x123F, 0x4565, (ctypes.c_ubyte * 8)(0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B))
+            out = ctypes.c_wchar_p()
+            hr = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(fid), 0, None, ctypes.byref(out))
+            if hr == 0 and out.value:
+                try:
+                    return Path(out.value)
+                finally:
+                    ctypes.windll.ole32.CoTaskMemFree(out)
+        except Exception:
+            pass
+    else:
+        xdg_dl = os.environ.get("XDG_DOWNLOAD_DIR")
+        if xdg_dl:
+            return Path(os.path.expandvars(xdg_dl)).expanduser()
+        user_dirs = Path.home() / ".config" / "user-dirs.dirs"
+        if user_dirs.is_file():
+            try:
+                for line in user_dirs.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    line = line.strip()
+                    if line.startswith("XDG_DOWNLOAD_DIR="):
+                        raw = line.split("=", 1)[1].strip().strip('"')
+                        raw = raw.replace("$HOME", str(Path.home()))
+                        if raw:
+                            return Path(raw)
+            except OSError:
+                pass
+    return Path.home() / "Downloads"
+
+
 def default_downloads_dir() -> Path:
-    override = os.environ.get("EARFORGE_ONLINE_DIR")
+    override = os.environ.get("PHONOMILL_ONLINE_DIR")
     if override:
         return Path(override)
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return Path(base) / "Earforge" / "downloads"
-    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return Path(base) / "earforge" / "downloads"
+    return _user_downloads_dir()
 
 
 def _index_path() -> Path:
-    return default_downloads_dir() / "online_downloads.json"
+    override = os.environ.get("PHONOMILL_ONLINE_DIR")
+    if override:
+        return Path(override) / "online_downloads.json"
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return Path(base) / "Phonomill" / "online_downloads.json"
+    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+    return Path(base) / "phonomill" / "online_downloads.json"
 
 
 def _sanitize_filename(name: str, fallback: str = "download") -> str:
@@ -115,7 +162,7 @@ def _safe_request(
 ) -> tuple[str, int, dict[str, str], bytes]:
     """Fetch a public URL following up to _MAX_REDIRECTS, validating every hop."""
     current = validate_public_url(url)
-    req_headers = {"User-Agent": "Earforge/1.0"}
+    req_headers = {"User-Agent": "Phonomill/1.0"}
     if headers:
         req_headers.update(headers)
 
@@ -914,7 +961,7 @@ class OnlineDownloadManager:
 
         with httpx.Client(follow_redirects=False, timeout=timeout_sec) as client:
             for _ in range(_MAX_REDIRECTS + 1):
-                with client.stream("GET", current, headers={"User-Agent": "Earforge/1.0"}) as resp:
+                with client.stream("GET", current, headers={"User-Agent": "Phonomill/1.0"}) as resp:
                     if resp.status_code in (301, 302, 303, 307, 308):
                         loc = resp.headers.get("location")
                         if not loc:
@@ -1046,7 +1093,7 @@ class OnlineDownloadManager:
             raise OnlineError(last_line[:200] or "yt-dlp download failed", suggest_tab_capture=True)
         matches = sorted(dest_dir.glob(f"{base_name}.*"), key=lambda p: p.stat().st_mtime, reverse=True)
         for match in matches:
-            if not match.name.endswith(".earforge.json"):
+            if not match.name.endswith(".phonomill.json"):
                 return match
         raise OnlineError("Downloaded file could not be located.")
 

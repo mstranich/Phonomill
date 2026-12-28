@@ -30,7 +30,7 @@ def cuda_bin_dirs() -> list[Path]:
                 dirs.append(path)
 
     # 1. Explicit override
-    override = os.environ.get("EARFORGE_CUDA_DIR")
+    override = os.environ.get("PHONOMILL_CUDA_DIR")
     if override:
         base = Path(override)
         _add(base)
@@ -39,12 +39,12 @@ def cuda_bin_dirs() -> list[Path]:
         for p in base.glob("*/bin"):
             _add(p)
 
-    # 2. Installed Scoop companion package: <scoop>/apps/earforge-cuda/current
+    # 2. Installed Scoop companion package: <scoop>/apps/phonomill-cuda/current
     exe_dir = Path(sys.executable).parent
     for candidate in (
         exe_dir / "cuda",
         exe_dir / "_internal" / "nvidia",
-        exe_dir.parent.parent / "earforge-cuda" / "current",
+        exe_dir.parent.parent / "phonomill-cuda" / "current",
     ):
         if candidate.is_dir():
             _add(candidate)
@@ -95,14 +95,14 @@ def session(path, gpu, threads=4):
         if gpu:
             raise RuntimeError(
                 "CUDAExecutionProvider unavailable. Install CUDA libraries "
-                "(for Scoop: `scoop install earforge-cuda`) or choose CPU."
+                "(for Scoop: `scoop install phonomill-cuda`) or choose CPU."
             ) from exc
         raise
     if provider not in s.get_providers():
         if gpu:
             raise RuntimeError(
                 "CUDAExecutionProvider unavailable. Install CUDA libraries "
-                "(for Scoop: `scoop install earforge-cuda`) or choose CPU."
+                "(for Scoop: `scoop install phonomill-cuda`) or choose CPU."
             )
         raise RuntimeError(f"{provider} unavailable")
     s.disable_fallback()

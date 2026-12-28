@@ -1,0 +1,97 @@
+/* Phonomill K.O. II Tactile Hardware palette for Zensical (dark scheme). */
+
+:root {
+  --pm-bg-base: #121315;
+  --pm-bg-surface: #18191C;
+  --pm-bg-card: #1E1F22;
+  --pm-key-bg: #2A2B2F;
+  --pm-border: #3D3F46;
+  --pm-text-main: #F1F2F4;
+  --pm-text-muted: #9A9DA6;
+  --pm-led-cyan: #00B4E6;
+  --pm-led-orange: #FF4D1A;
+  --pm-led-magenta: #FF1E6B;
+}
+
+[data-md-color-scheme="phonomill"] {
+  color-scheme: dark;
+
+  --md-default-bg-color: var(--pm-bg-base);
+  --md-default-bg-color--light: rgb(30 31 34 / 75%);
+  --md-default-bg-color--lighter: rgb(30 31 34 / 35%);
+  --md-default-bg-color--lightest: rgb(30 31 34 / 14%);
+  --md-default-fg-color: var(--pm-text-main);
+  --md-default-fg-color--light: var(--pm-text-muted);
+  --md-default-fg-color--lighter: var(--pm-border);
+  --md-default-fg-color--lightest: var(--pm-bg-card);
+
+  --md-primary-fg-color: var(--pm-bg-surface);
+  --md-primary-fg-color--light: var(--pm-bg-card);
+  --md-primary-fg-color--dark: var(--pm-bg-base);
+  --md-primary-bg-color: var(--pm-text-main);
+  --md-primary-bg-color--light: var(--pm-text-muted);
+
+  --md-accent-fg-color: var(--pm-led-orange);
+  --md-accent-fg-color--transparent: rgb(255 77 26 / 14%);
+
+  --md-typeset-color: var(--pm-text-main);
+  --md-typeset-a-color: var(--pm-led-cyan);
+  --md-typeset-table-color: var(--pm-border);
+  --md-typeset-table-color--light: var(--pm-bg-surface);
+
+  --md-code-bg-color: var(--pm-bg-surface);
+  --md-code-fg-color: var(--pm-text-main);
+
+  --md-footer-bg-color: var(--pm-bg-surface);
+  --md-footer-bg-color--dark: var(--pm-bg-base);
+  --md-footer-fg-color: var(--pm-text-main);
+  --md-footer-fg-color--light: var(--pm-text-muted);
+}
+
+[data-md-color-scheme="phonomill"] .md-header {
+  background-color: var(--pm-bg-card);
+  border-bottom: 2px solid var(--pm-led-orange);
+}
+
+[data-md-color-scheme="phonomill"] .md-typeset h1 {
+  color: var(--pm-text-main);
+}
+
+[data-md-color-scheme="phonomill"] .md-typeset h2 {
+  color: var(--pm-led-cyan);
+  border-bottom: 1px solid var(--pm-border);
+  padding-bottom: 0.25rem;
+}
+
+[data-md-color-scheme="phonomill"] .md-typeset a:hover {
+  color: var(--pm-led-orange);
+}
+
+[data-md-color-scheme="phonomill"] .md-nav__link--active,
+[data-md-color-scheme="phonomill"] .md-nav__item .md-nav__link--active {
+  color: var(--pm-led-orange);
+  font-weight: 600;
+}
+
+[data-md-color-scheme="phonomill"] .md-typeset .md-button {
+  background-color: var(--pm-key-bg);
+  border-color: var(--pm-border);
+  color: var(--pm-text-main);
+  border-radius: 8px;
+}
+
+[data-md-color-scheme="phonomill"] .md-typeset .md-button--primary {
+  background-color: var(--pm-led-orange);
+  border-color: var(--pm-led-orange);
+  color: #F4F3F0;
+}
+
+.md-typeset img[src$=".svg"] {
+  background: none;
+}
+
+.md-typeset img[src$=".png"] {
+  border-radius: 0.5rem;
+  border: 1px solid var(--pm-border);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}

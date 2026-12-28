@@ -31,14 +31,14 @@ def _note(exc) -> str:
 
 def data_dir() -> Path:
     """Per-user folder for the queue state file."""
-    override = os.environ.get("EARFORGE_BATCH_DIR")
+    override = os.environ.get("PHONOMILL_BATCH_DIR")
     if override:
         return Path(override)
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return Path(base) / "Earforge" / "batch"
+        return Path(base) / "Phonomill" / "batch"
     base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return Path(base) / "earforge" / "batch"
+    return Path(base) / "phonomill" / "batch"
 
 
 def _atomic(path: Path, text: str) -> None:
@@ -456,7 +456,7 @@ class Queue:
         out_dir = (job or {}).get("output_dir")
         if out_dir:
             base = Path(out_dir)
-            return base / (media.stem + ".earforge.json"), base / (media.stem + ".srt")
+            return base / (media.stem + ".phonomill.json"), base / (media.stem + ".srt")
         return projects.project_path(media), media.with_name(media.stem + ".srt")
 
     def _outputs_present(self, media: Path, job: dict | None = None) -> bool:

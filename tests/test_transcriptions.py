@@ -11,8 +11,8 @@ import pytest
 import uvicorn
 from openai import OpenAI
 
-from earforge import app, catalog
-from earforge import transcriptions as api
+from phonomill import app, catalog
+from phonomill import transcriptions as api
 
 
 @contextmanager

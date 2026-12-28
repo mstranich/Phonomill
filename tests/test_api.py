@@ -6,11 +6,11 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from earforge import catalog, engine
-from earforge.app import app
+from phonomill import catalog, engine
+from phonomill.app import app
 
 client = TestClient(app)
-headers = {"X-Earforge": "1"}
+headers = {"X-Phonomill": "1"}
 
 
 def audio():
@@ -21,7 +21,7 @@ def audio():
 
 def test_static_and_origin():
     r = client.get("/legacy/")
-    assert r.status_code == 200 and "Earforge" in r.text
+    assert r.status_code == 200 and "Phonomill" in r.text
     assert r.headers["cross-origin-opener-policy"] == "same-origin"
     for path in ["/.git/config", "/serve.py", "/models/q4/manifest.json", "/models/q4/encoder.onnx"]:
         assert client.get(path).status_code == 404

@@ -22,7 +22,7 @@ export type EditorView = 'script' | 'timeline' | 'tracks';
 export type SessionMode = 'file' | 'live' | 'saved';
 export type RangeSelectionMode = 'drag' | 'two-click';
 
-export const RANGE_SELECTION_MODE_KEY = 'earforge-ng:range-selection-mode';
+export const RANGE_SELECTION_MODE_KEY = 'phonomill-ng:range-selection-mode';
 
 function readRangeSelectionMode(): RangeSelectionMode {
   try {

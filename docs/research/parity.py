@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from earforge import alignment, transcriptions
-from earforge.bergamot import Translator
+from phonomill import alignment, transcriptions
+from phonomill.bergamot import Translator
 
 from .cpu import audio, configure, e
 
@@ -24,8 +24,8 @@ def historical_worker():
         root = Path(temp)
         (root / "package.json").write_text('{"type":"module"}')
         for name in (
-            "earforge/worker.mjs",
-            "earforge/bergamot.mjs",
+            "phonomill/worker.mjs",
+            "phonomill/bergamot.mjs",
             "js/align.js",
             "js/tokenizer.js",
             "vendor/bergamot/bergamot-translator.js",
@@ -40,7 +40,7 @@ def historical_worker():
                 )
             path.write_bytes(data)
         with subprocess.Popen(
-            ["node", root / "earforge/worker.mjs"],
+            ["node", root / "phonomill/worker.mjs"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             encoding="utf8",

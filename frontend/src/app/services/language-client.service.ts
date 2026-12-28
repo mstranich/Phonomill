@@ -244,7 +244,7 @@ export class Diarizer {
 @Injectable({ providedIn: 'root' })
 export class LanguageClient {
   private readonly http = inject(HttpClient);
-  private readonly headers = new HttpHeaders({ 'X-Earforge': '1' });
+  private readonly headers = new HttpHeaders({ 'X-Phonomill': '1' });
 
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
@@ -254,7 +254,7 @@ export class LanguageClient {
     try {
       const res = await fetch('/api/voice', {
         method: 'POST',
-        headers: { 'X-Earforge': '1' },
+        headers: { 'X-Phonomill': '1' },
         body: pcm16k.slice().buffer,
       });
       if (!res.ok) return null;

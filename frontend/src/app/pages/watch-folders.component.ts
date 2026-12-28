@@ -316,34 +316,6 @@ const EXT_OPTIONS = ['.wav', '.mp3', '.m4a', '.flac', '.ogg', '.mp4', '.mkv', '.
     .actions {
       flex: 0 0 auto;
     }
-    .toggle {
-      width: 40px;
-      height: 22px;
-      border-radius: 999px;
-      border: 1px solid var(--rule);
-      background: var(--paper);
-      position: relative;
-      padding: 0;
-      cursor: pointer;
-      transition: background 150ms, border-color 150ms;
-    }
-    .toggle.on {
-      background: var(--tape);
-      border-color: var(--tape);
-    }
-    .toggle .knob {
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: var(--card);
-      transition: transform 150ms;
-    }
-    .toggle.on .knob {
-      transform: translateX(18px);
-    }
     .backdrop {
       position: fixed;
       inset: 0;

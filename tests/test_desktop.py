@@ -12,8 +12,8 @@ import uvicorn
 import webview
 from fastapi.testclient import TestClient
 
-from earforge import app as server
-from earforge import desktop, media
+from phonomill import app as server
+from phonomill import desktop, media
 
 client = TestClient(server.app)
 SERVER = "http://localhost:9000/"
@@ -103,12 +103,12 @@ def test_window_closer_requests_modal_before_quit():
     closer = desktop.WindowCloser(StubWindow(), timeout=1.0)
     assert closer.on_closing() is False
     time.sleep(0.05)
-    assert any("__earforgeRequestClose" in s for s in scripts)
+    assert any("__phonomillRequestClose" in s for s in scripts)
     assert not destroyed.is_set()
 
     closer.quit()
     assert destroyed.wait(1.0)
-    assert any("__earforgeFlushProjects" in s for s in scripts)
+    assert any("__phonomillFlushProjects" in s for s in scripts)
 
 
 def test_open_media(clip):

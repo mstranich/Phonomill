@@ -38,9 +38,9 @@ def data_dir() -> Path:
     """Per-user folder for the watch rules and seen-file state."""
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return Path(base) / "Earforge" / "watch"
+        return Path(base) / "Phonomill" / "watch"
     base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return Path(base) / "earforge" / "watch"
+    return Path(base) / "phonomill" / "watch"
 
 
 def _atomic(path: Path, text: str) -> None:

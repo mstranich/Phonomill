@@ -1,4 +1,4 @@
-"""Generate bucket/earforge-cuda.json from the pinned NVIDIA wheels in uv.lock."""
+"""Generate bucket/phonomill-cuda.json from the pinned NVIDIA wheels in uv.lock."""
 
 from __future__ import annotations
 
@@ -53,14 +53,14 @@ def main() -> None:
 
     manifest = {
         "version": "12.9",
-        "description": "Pinned NVIDIA CUDA 12 libraries for Earforge GPU acceleration",
-        "homepage": "https://github.com/earforge/earforge",
+        "description": "Pinned NVIDIA CUDA 12 libraries for Phonomill GPU acceleration",
+        "homepage": "https://github.com/phonomill/phonomill",
         "license": {
             "identifier": "Proprietary",
             "url": "https://docs.nvidia.com/cuda/eula/index.html",
         },
         "notes": [
-            "Installed alongside Earforge for NVIDIA GPU acceleration.",
+            "Installed alongside Phonomill for NVIDIA GPU acceleration.",
             f"Pinned wheels: {', '.join(versions)}",
         ],
         "architecture": {
@@ -70,9 +70,9 @@ def main() -> None:
             }
         },
         "post_install": [
-            "$earforge = appdir earforge",
-            "if ($earforge) {",
-            "    $capi = Join-Path $earforge 'current\\_internal\\onnxruntime\\capi'",
+            "$phonomill = appdir phonomill",
+            "if ($phonomill) {",
+            "    $capi = Join-Path $phonomill 'current\\_internal\\onnxruntime\\capi'",
             "    $src = Join-Path $dir 'onnxruntime\\capi\\onnxruntime_providers_cuda.dll'",
             "    if ((Test-Path $capi) -and (Test-Path $src)) {",
             "        Copy-Item -Force $src (Join-Path $capi 'onnxruntime_providers_cuda.dll')",
@@ -80,15 +80,15 @@ def main() -> None:
             "}",
         ],
         "pre_uninstall": [
-            "$earforge = appdir earforge",
-            "if ($earforge) {",
-            "    $dst = Join-Path $earforge 'current\\_internal\\onnxruntime\\capi\\onnxruntime_providers_cuda.dll'",
+            "$phonomill = appdir phonomill",
+            "if ($phonomill) {",
+            "    $dst = Join-Path $phonomill 'current\\_internal\\onnxruntime\\capi\\onnxruntime_providers_cuda.dll'",
             "    if (Test-Path $dst) { Remove-Item -Force $dst }",
             "}",
         ],
     }
 
-    out = ROOT / "bucket" / "earforge-cuda.json"
+    out = ROOT / "bucket" / "phonomill-cuda.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(manifest, indent=4) + "\n", encoding="utf-8")
     print(f"Wrote {out} ({len(urls)} wheels, {total_bytes / 1e6:.1f} MB download)")

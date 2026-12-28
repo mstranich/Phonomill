@@ -11,7 +11,7 @@ import { LiveRecordingStore } from '../services/live-recording-store.service';
 import { MediaSessionService, RangeSelectionMode } from '../services/media-session.service';
 import { decodeAudio } from '../utils/decode';
 
-const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
+const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
 
 @Component({
   selector: 'app-settings',
@@ -108,7 +108,7 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
                 NVIDIA GPU detected. The CPU leaves it free for other programs.
               } @else if (hasGpu()) {
                 NVIDIA GPU detected, but CUDA libraries are not installed. Run
-                <code>scoop install earforge-cuda</code> to enable GPU.
+                <code>scoop install phonomill-cuda</code> to enable GPU.
               } @else {
                 No NVIDIA GPU detected. Runs on the CPU.
               }
@@ -377,7 +377,7 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
             <input
               type="text"
               aria-label="Online downloads folder"
-              placeholder="Default Earforge downloads folder"
+              placeholder="System Downloads folder"
               [(ngModel)]="onlineDownloadsDir"
               name="onlineDownloadsDir"
             />
@@ -409,7 +409,7 @@ const ASK_DOWNLOAD_KEY = 'earforge-ng:ask-download';
           <div class="field">
             <div>
               <b>Start at sign-in</b>
-              <small>Starts Earforge minimized in the system tray when you sign in.</small>
+              <small>Starts Phonomill minimized in the system tray when you sign in.</small>
             </div>
             <input
               type="checkbox"
@@ -485,7 +485,7 @@ export class SettingsComponent implements OnInit {
   protected readonly onlineSaving = signal(false);
   protected readonly onlineSaved = signal(false);
   protected readonly onlineError = signal<string | null>(null);
-  private readonly headers = new HttpHeaders({ 'X-Earforge': '1' });
+  private readonly headers = new HttpHeaders({ 'X-Phonomill': '1' });
 
   protected draftModel = 'q4';
   protected draftDevice = 'cpu';
@@ -624,7 +624,7 @@ export class SettingsComponent implements OnInit {
             ytDlpPath: this.ytDlpPath.trim(),
             onlineDownloadsDir: this.onlineDownloadsDir.trim(),
           },
-          { headers: new HttpHeaders({ 'X-Earforge': '1' }) },
+          { headers: new HttpHeaders({ 'X-Phonomill': '1' }) },
         ),
       );
       await this.online.refreshStatus();

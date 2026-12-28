@@ -1,4 +1,4 @@
-from earforge.tray import TrayController, build_icon_image
+from phonomill.tray import TrayController, build_icon_image
 
 
 def test_build_icon_image_returns_64x64_rgba():

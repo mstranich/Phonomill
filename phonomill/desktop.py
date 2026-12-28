@@ -30,9 +30,9 @@ def storage_dir():
     """Per-user directory for webview cookies and site data."""
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return os.path.join(base, "Earforge", "webview")
+        return os.path.join(base, "Phonomill", "webview")
     base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(base, "earforge", "webview")
+    return os.path.join(base, "phonomill", "webview")
 
 
 FLUSH_TIMEOUT = 3.0
@@ -77,7 +77,7 @@ class WindowCloser:
 
     def _request_close(self):
         self._window.evaluate_js(
-            "window.__earforgeRequestClose && window.__earforgeRequestClose();"
+            "window.__phonomillRequestClose && window.__phonomillRequestClose();"
         )
 
     def _flush_then_destroy(self):
@@ -89,7 +89,7 @@ class WindowCloser:
         # finally so a hung or throwing evaluate_js still destroys after the bound.
         try:
             self._window.evaluate_js(
-                "window.__earforgeFlushProjects && window.__earforgeFlushProjects();",
+                "window.__phonomillFlushProjects && window.__phonomillFlushProjects();",
                 callback=callback,
             )
         finally:
@@ -295,7 +295,7 @@ class Bridge:
 
 
 def _attach_webview2_permissions(window, expected_url):
-    """Auto-allow microphone permission for Earforge's own origin in WebView2."""
+    """Auto-allow microphone permission for Phonomill's own origin in WebView2."""
     if os.name != "nt":
         return
     expected = urlsplit(expected_url)
@@ -307,7 +307,7 @@ def _attach_webview2_permissions(window, expected_url):
             if req.scheme != expected.scheme or req.netloc != expected.netloc:
                 return
             kind = str(getattr(args, "PermissionKind", "")).split(".")[-1]
-            if kind != "Microphone":
+            if kind not in {"Microphone", "ClipboardRead"}:
                 return
             from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState
 
@@ -370,7 +370,7 @@ def run(server, sockets, url, storage, start_hidden=False):
 
     bridge = Bridge(url)
     bridge._window = webview.create_window(
-        "Earforge",
+        "Phonomill",
         url + "desktop/",
         js_api=bridge,
         width=1280,

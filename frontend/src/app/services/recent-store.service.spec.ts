@@ -8,7 +8,7 @@ describe('RecentStoreService', () => {
     expect(isLocalHostname('127.0.0.1')).toBe(true);
     expect(isLocalHostname('[::1]')).toBe(true);
     expect(isLocalHostname('192.168.1.25')).toBe(false);
-    expect(isLocalHostname('earforge.local')).toBe(false);
+    expect(isLocalHostname('phonomill.local')).toBe(false);
   });
 
   it('loads and removes items via /api/recent in desktop mode', async () => {

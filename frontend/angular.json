@@ -7,7 +7,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "earforge-ui": {
+    "phonomill-ui": {
       "projectType": "application",
       "schematics": {},
       "root": "",
@@ -73,10 +73,10 @@
           "builder": "@angular/build:dev-server",
           "configurations": {
             "production": {
-              "buildTarget": "earforge-ui:build:production"
+              "buildTarget": "phonomill-ui:build:production"
             },
             "development": {
-              "buildTarget": "earforge-ui:build:development"
+              "buildTarget": "phonomill-ui:build:development"
             }
           },
           "defaultConfiguration": "development"

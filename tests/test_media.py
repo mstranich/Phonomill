@@ -7,8 +7,8 @@ import wave
 import pytest
 from fastapi.testclient import TestClient
 
-from earforge import media
-from earforge.app import app
+from phonomill import media
+from phonomill.app import app
 
 client = TestClient(app)
 

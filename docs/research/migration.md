@@ -10,7 +10,7 @@ Run from the checkout root on Windows with uv, FFmpeg supporting fd input, curl 
 
 ~~~powershell
 uv sync --locked
-uv run --locked earforge models install q4 large-q4 voice rt en-es es-en en-fr
+uv run --locked phonomill models install q4 large-q4 voice rt en-es es-en en-fr
 $env:CUDA_VISIBLE_DEVICES = '-1'
 uv run --offline --locked python -X utf8 -m pytest -q tests
 uv run --offline --locked python -X utf8 -m docs.research.standalone
@@ -32,7 +32,7 @@ One run on December 16, 2026. Times are wall-clock seconds. The process monitor 
 | Peak through API checks including translation | 1,499 MiB |
 | Peak including the WebUI switch to Transcribe 2.0 | 1,928 MiB |
 
-Observed server executables were earforge.exe, python.exe and ffmpeg.exe. The [browser test](../../tests/browser.py) exercised both CPU speech models, configuration, storage, benchmark, playback, word selection, speaker assignment, Spanish translation, timeline, JSON and SRT downloads and microphone simulation. GPU, physical microphone and tab capture were outside this run.
+Observed server executables were phonomill.exe, python.exe and ffmpeg.exe. The [browser test](../../tests/browser.py) exercised both CPU speech models, configuration, storage, benchmark, playback, word selection, speaker assignment, Spanish translation, timeline, JSON and SRT downloads and microphone simulation. GPU, physical microphone and tab capture were outside this run.
 
 ## Historical parity
 

@@ -1,4 +1,4 @@
-"""Stream 16 kHz mono PCM16 WAV audio to Earforge at playback speed."""
+"""Stream 16 kHz mono PCM16 WAV audio to Phonomill at playback speed."""
 
 import argparse
 import asyncio

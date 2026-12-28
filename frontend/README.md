@@ -1,4 +1,4 @@
-# Earforge Angular WebUI
+# Phonomill Angular WebUI
 
 Shared Angular application for browser and desktop builds (card `007-angular-webui`).
 

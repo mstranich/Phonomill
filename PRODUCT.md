@@ -14,7 +14,7 @@ People who frequently transcribe recordings, dictate, subtitle video and process
 
 Turn local audio, video and live speech into accurate, reviewable text and subtitles. Opening a file and starting dictation have equal priority. Each should take one action from Home, subject to device permission and model availability.
 
-Earforge has six areas beside Home: Editor, Online, Batch, Watch folders, API and Settings. The same Editor serves live recordings and existing files.
+Phonomill has six areas beside Home: Editor, Online, Batch, Watch folders, API and Settings. The same Editor serves live recordings and existing files.
 
 ## Operating Context
 

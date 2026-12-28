@@ -118,7 +118,7 @@ Start with wrappers around existing renderers. Give each host an isolated DOM su
 | LanguageClient | POST /api/voice and /api/translate | Keep speaker assignments when translation fails. Reject late results from a previous document. |
 | BatchClient | GET /api/batch, /api/batch/{id}/{action}, PUT /api/batch/order and /api/batch/open | Poll the queue only while the page is visible, reorder waiting jobs, pause, resume, cancel, retry, replace, remove and open finished jobs in the Editor. Files enter from the desktop app, never through HTTP. Ignore stale polls and keep the running job first. |
 
-Use the existing same-origin transport and X-Earforge header for internal mutations. The multipart HTTP endpoint remains available for external clients. Browser playback uses local media and sends PCM. The server owns inference and model memory. Persistent engine preferences belong to 009. The WebUI transcribes through `/v1/audio/transcriptions`, so the API switch in 015 must only reject external clients.
+Use the existing same-origin transport and X-Phonomill header for internal mutations. The multipart HTTP endpoint remains available for external clients. Browser playback uses local media and sends PCM. The server owns inference and model memory. Persistent engine preferences belong to 009. The WebUI transcribes through `/v1/audio/transcriptions`, so the API switch in 015 must only reject external clients.
 
 ## Build targets
 

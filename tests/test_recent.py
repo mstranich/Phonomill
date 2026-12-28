@@ -7,9 +7,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from earforge import app as server_app
-from earforge import projects, recent
-from earforge.media import refs
+from phonomill import app as server_app
+from phonomill import projects, recent
+from phonomill.media import refs
 
 
 def _make_media(tmp_path: Path, name: str = "sample.wav") -> Path:
@@ -108,7 +108,7 @@ def test_recent_api_endpoints(tmp_path: Path, monkeypatch):
     entry = store.record(media, project_path=proj, duration_sec=12.5, complete=True)
 
     client = TestClient(server_app.app, base_url="http://127.0.0.1:8232")
-    headers = {"X-Earforge": "1"}
+    headers = {"X-Phonomill": "1"}
 
     res = client.get("/api/recent")
     assert res.status_code == 200

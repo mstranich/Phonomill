@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: |
           npm ci
-          npm run build
+          npm run build:browser
           npm run build:desktop
 
       - name: Install uv
@@ -44,25 +44,26 @@ jobs:
       - name: Build packaged Windows app with PyInstaller
         shell: pwsh
         run: |
-          .venv\Scripts\python.exe -m PyInstaller --noconfirm --clean packaging\earforge.spec
-          .venv\Scripts\python.exe packaging\collect_licenses.py dist\earforge\LICENSES
+          .venv\Scripts\python.exe -m PyInstaller --noconfirm --clean packaging\phonomill.spec
+          .venv\Scripts\python.exe packaging\collect_licenses.py dist\phonomill\LICENSES
 
       - name: Smoke test packaged app
         shell: pwsh
         run: |
-          .venv\Scripts\python.exe packaging\smoke_test.py dist\earforge\earforge.exe
+          .venv\Scripts\python.exe packaging\smoke_test.py dist\phonomill\phonomill.exe
 
       - name: Package archive and SHA256SUMS
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          $zipName = "earforge-$version-windows-x64.zip"
+          $zipName = "phonomill-$version-windows-x64.zip"
           $zipPath = "dist\$zipName"
-          Compress-Archive -Path dist\earforge\* -DestinationPath $zipPath -CompressionLevel Optimal
+          Compress-Archive -Path dist\phonomill\* -DestinationPath $zipPath -CompressionLevel Optimal
           $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
           "$hash  $zipName" | Set-Content -NoNewline -Encoding ascii "dist\SHA256SUMS"
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
           "ZIP_PATH=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ZIP_HASH=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -71,3 +72,22 @@ jobs:
             ${{ env.ZIP_PATH }}
             dist/SHA256SUMS
           generate_release_notes: true
+
+      - name: Update Scoop manifest
+        shell: pwsh
+        run: |
+          $manifestPath = "bucket\phonomill.json"
+          $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
+          $version = $env:VERSION
+          $manifest.version = $version
+          $manifest.architecture.'64bit'.url = "https://github.com/mstranich/Phonomill/releases/download/v$version/phonomill-$version-windows-x64.zip"
+          $manifest.architecture.'64bit'.hash = $env:ZIP_HASH
+          $manifest | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $manifestPath
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          $manifest | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $manifestPath
+          git add $manifestPath
+          git commit -m "chore(scoop): update phonomill manifest to v$version"
+          git push origin main

@@ -14,7 +14,7 @@ transitions:
 
 # Migrate the entire backend to Python
 
-Run Earforge from the locked uv environment without a Node.js runtime. Preserve the existing WebUI and local workflows. Python may use native libraries such as ONNX Runtime and FFmpeg. Browser JavaScript continues to handle capture, playback priority, editing and presentation.
+Run Phonomill from the locked uv environment without a Node.js runtime. Preserve the existing WebUI and local workflows. Python may use native libraries such as ONNX Runtime and FFmpeg. Browser JavaScript continues to handle capture, playback priority, editing and presentation.
 
 [Spike 003](../003-backend-python/README.md) established a baseline. The [prototype](../../docs/research/prototype.py) covers a limited English vocabulary. Keep the existing cut and retry policy fixed during migration. Evaluate [additional context](../../docs/research/boundaries.md) independently.
 

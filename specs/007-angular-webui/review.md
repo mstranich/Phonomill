@@ -113,7 +113,7 @@ The scenarios ran again in Chrome. `ng test` (8), `pytest` (33), Prettier and th
 
 | Finding | Status | Evidence |
 |---|---|---|
-| B1 · Shared IndexedDB | Fixed | Angular uses the separate `earforge-ng` database. The previous WebUI reopens its transcript after Angular processes the same file. |
+| B1 · Shared IndexedDB | Fixed | Angular uses the separate `phonomill-ng` database. The previous WebUI reopens its transcript after Angular processes the same file. |
 | B2 · Cancelled repeat | Partial | The complete copy survives cancellation, but not a later speaker edit. See C1. |
 | B3 · File opened while recording | Not fixed | It now asks, but the recording is still lost. See C2. |
 | B4 · 2B after loading | Fixed | Transcribing immediately used 2B. |
@@ -197,7 +197,7 @@ Fix B1 to B7 with regression tests. Then continue the [migration plan](#migratio
 
 ## Scope and method
 
-Reviewed the uncommitted changes on top of `e0a6299`: `frontend/`, `earforge/app.py`, `tests/test_angular_shell.py` and the specs. The previous WebUI was not moved. It remains in `index.html` and `js/` and is also served at `/legacy`.
+Reviewed the uncommitted changes on top of `e0a6299`: `frontend/`, `phonomill/app.py`, `tests/test_angular_shell.py` and the specs. The previous WebUI was not moved. It remains in `index.html` and `js/` and is also served at `/legacy`.
 
 Both versions ran in Chrome against a local server with a fresh profile, a 25 s clip, a 70 s video and simulated microphone input. Findings marked **observed** were reproduced. Findings marked **code** come from reading the source.
 
@@ -222,7 +222,7 @@ Not tested: physical microphone, real tab capture, long files, missing models, s
 
 ### Cutover and routing
 
-1. **The cutover happened before parity.** `/` serves Angular whenever the Git-ignored `frontend/dist` exists, so the result depends on each machine ([app.py](../../earforge/app.py), `index`). *Observed.*
+1. **The cutover happened before parity.** `/` serves Angular whenever the Git-ignored `frontend/dist` exists, so the result depends on each machine ([app.py](../../phonomill/app.py), `index`). *Observed.*
 2. **Unknown paths return 200 with the Angular page.** This does not expose files, but it breaks the pytest check and hides missing assets. `/legacy/` with a trailing slash also fails because its relative scripts receive HTML. `/legacy` works. *Observed.*
 
 ### Lost or mixed work

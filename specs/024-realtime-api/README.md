@@ -12,7 +12,7 @@ updated_at: 2026-12-27T02:05:34Z
 
 # Add an OpenAI Realtime-compatible transcription endpoint
 
-Let clients written for OpenAI Realtime transcription send live audio to Earforge and show text while the user speaks. Add `WS /v1/realtime` over the existing engine. The [current WebSocket](../002-dictado-streaming/README.md) uses a custom protocol and stays unchanged.
+Let clients written for OpenAI Realtime transcription send live audio to Phonomill and show text while the user speaks. Add `WS /v1/realtime` over the existing engine. The [current WebSocket](../002-dictado-streaming/README.md) uses a custom protocol and stays unchanged.
 
 ## Acceptance criteria
 
@@ -53,9 +53,9 @@ Let clients written for OpenAI Realtime transcription send live audio to Earforg
 
 ## Design
 
-**Adapter.** Put the protocol in its own module. Reuse `Turns`, `recognize` and the runtime reservation from [streaming.py](../../earforge/streaming.py) and [transcriptions.py](../../earforge/transcriptions.py). Extract shared code only where both protocols need it.
+**Adapter.** Put the protocol in its own module. Reuse `Turns`, `recognize` and the runtime reservation from [streaming.py](../../phonomill/streaming.py) and [transcriptions.py](../../phonomill/transcriptions.py). Extract shared code only where both protocols need it.
 
-**Deltas.** Earforge transcribes the open turn again as it grows, and a new partial may change earlier words. Realtime clients append deltas. Emit only the words on which two consecutive partials agree, and never go back. Text therefore appears slightly later than in the custom WebSocket. If the final result contradicts text already sent, `completed` corrects it and no further delta is emitted.
+**Deltas.** Phonomill transcribes the open turn again as it grows, and a new partial may change earlier words. Realtime clients append deltas. Emit only the words on which two consecutive partials agree, and never go back. Text therefore appears slightly later than in the custom WebSocket. If the final result contradicts text already sent, `completed` corrects it and no further delta is emitted.
 
 **Turns.** In manual mode one commit produces one item, even when its audio needs several recognition windows. In `server_vad` mode a forced cut during long speech closes the item. The current detector uses fixed thresholds. Either apply `silence_duration_ms`, `prefix_padding_ms` and `threshold`, or report the effective values in `session.updated`. Never claim an ignored value was applied. Reject `semantic_vad`.
 

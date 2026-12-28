@@ -1,0 +1,67 @@
+# Phonomill documentation site. Sources are prepared with
+# `uv run docs-site/build.py --worktree-guide` (copies docs/ with the manual
+# at the root) and built with `uvx zensical build --clean --strict`.
+
+[project]
+site_name = "Phonomill"
+site_description = "User guide and design documentation for Phonomill"
+site_author = "Maximiliano Stranich"
+site_url = "https://mstranich.github.io/Phonomill/"
+repo_url = "https://github.com/mstranich/Phonomill"
+repo_name = "mstranich/Phonomill"
+docs_dir = "artifacts/docs-site/docs"
+site_dir = "artifacts/docs-site/site"
+extra_css = ["stylesheets/phonomill.css"]
+
+nav = [
+  { "Overview" = "README.md" },
+  { "Getting started" = "getting-started.md" },
+  { "Desktop app and Editor" = "desktop-and-editor.md" },
+  { "Batch and Watch folders" = "batch-and-folders.md" },
+  { "API and Streaming" = "api-and-streaming.md" },
+  { "Models and Settings" = "models-and-settings.md" },
+  { "Troubleshooting" = "troubleshooting.md" },
+  { "Design" = [
+    { "Overview" = "design/README.md" },
+    { "Frontend" = "design/frontend.md" },
+    { "Projects" = "design/projects.md" },
+    { "Service" = "design/service.md" },
+    { "Settings" = "design/settings.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+logo = "assets/phonomill.svg"
+favicon = "assets/phonomill.svg"
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[project.theme.palette]
+scheme = "phonomill"
+primary = "custom"
+accent = "custom"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+toc.slugify = { object = "pymdownx.slugs.slugify", kwds = { case = "lower" } }
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
+pymdownx.tasklist.custom_checkbox = true

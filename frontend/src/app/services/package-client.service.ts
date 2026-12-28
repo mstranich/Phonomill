@@ -15,7 +15,7 @@ export interface DownloadProgress {
 @Injectable({ providedIn: 'root' })
 export class PackageClient {
   private readonly http = inject(HttpClient);
-  private readonly headers = new HttpHeaders({ 'X-Earforge': '1' });
+  private readonly headers = new HttpHeaders({ 'X-Phonomill': '1' });
 
   readonly inventory = signal<Record<string, PackageInfo>>({});
   readonly progress = signal<Record<string, DownloadProgress | null>>({});
@@ -37,7 +37,7 @@ export class PackageClient {
     try {
       const res = await fetch(`/api/models/${encodeURIComponent(key)}`, {
         method: 'POST',
-        headers: { 'X-Earforge': '1' },
+        headers: { 'X-Phonomill': '1' },
       });
       if (!res.ok || !res.body) {
         this.error.set(`Download failed (${res.status})`);

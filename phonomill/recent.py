@@ -17,14 +17,14 @@ MAX_ITEMS = 50
 
 
 def default_recent_path() -> Path:
-    env = os.environ.get("EARFORGE_RECENT")
+    env = os.environ.get("PHONOMILL_RECENT")
     if env:
         return Path(env)
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(base) / "Earforge" / "recent.json"
+        return Path(base) / "Phonomill" / "recent.json"
     base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "earforge" / "recent.json"
+    return Path(base) / "phonomill" / "recent.json"
 
 
 def _normalize_path(path: Path | str) -> str:

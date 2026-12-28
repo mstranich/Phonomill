@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from earforge import online, settings
+from phonomill import online, settings
 
 
 def test_settings_online_defaults_and_validation():
@@ -46,15 +46,15 @@ def test_validate_public_url_rejects_unsafe(url: str):
 
 def test_validate_public_url_rejects_private_dns_resolution():
     fake_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.0.5", 443))]
-    with patch("earforge.online.socket.getaddrinfo", return_value=fake_info):
+    with patch("phonomill.online.socket.getaddrinfo", return_value=fake_info):
         with pytest.raises(online.UnsafeUrlError):
             online.validate_public_url("https://internal.example.test/feed.xml")
 
 
 def test_yt_dlp_status_off_has_no_status_to_report():
     with (
-        patch("earforge.online.importlib.util.find_spec", return_value=None),
-        patch("earforge.online.shutil.which", return_value=None),
+        patch("phonomill.online.importlib.util.find_spec", return_value=None),
+        patch("phonomill.online.shutil.which", return_value=None),
     ):
         st = online.yt_dlp_status({"youtubeEnabled": False, "ytDlpPath": ""})
         assert st["enabled"] is False
@@ -65,8 +65,8 @@ def test_yt_dlp_status_off_has_no_status_to_report():
 
 def test_yt_dlp_status_enabled_missing_reports_status():
     with (
-        patch("earforge.online.importlib.util.find_spec", return_value=None),
-        patch("earforge.online.shutil.which", return_value=None),
+        patch("phonomill.online.importlib.util.find_spec", return_value=None),
+        patch("phonomill.online.shutil.which", return_value=None),
     ):
         st = online.yt_dlp_status({"youtubeEnabled": True, "ytDlpPath": ""})
         assert st["enabled"] is True
@@ -81,8 +81,8 @@ def test_yt_dlp_status_prefers_python_then_manual_then_path(tmp_path: Path):
 
     # Python wins over manual and PATH
     with (
-        patch("earforge.online.importlib.util.find_spec", return_value=object()),
-        patch("earforge.online.shutil.which", return_value="/usr/bin/yt-dlp"),
+        patch("phonomill.online.importlib.util.find_spec", return_value=object()),
+        patch("phonomill.online.shutil.which", return_value="/usr/bin/yt-dlp"),
     ):
         st = online.yt_dlp_status({"youtubeEnabled": True, "ytDlpPath": str(fake_bin)})
         assert st["source"] == "python"
@@ -90,8 +90,8 @@ def test_yt_dlp_status_prefers_python_then_manual_then_path(tmp_path: Path):
 
     # Manual wins over PATH when Python missing
     with (
-        patch("earforge.online.importlib.util.find_spec", return_value=None),
-        patch("earforge.online.shutil.which", return_value="/usr/bin/yt-dlp"),
+        patch("phonomill.online.importlib.util.find_spec", return_value=None),
+        patch("phonomill.online.shutil.which", return_value="/usr/bin/yt-dlp"),
     ):
         st = online.yt_dlp_status({"youtubeEnabled": True, "ytDlpPath": str(fake_bin)})
         assert st["source"] == "manual"
@@ -100,8 +100,8 @@ def test_yt_dlp_status_prefers_python_then_manual_then_path(tmp_path: Path):
 
     # PATH used when neither Python nor manual exists
     with (
-        patch("earforge.online.importlib.util.find_spec", return_value=None),
-        patch("earforge.online.shutil.which", return_value="/usr/bin/yt-dlp"),
+        patch("phonomill.online.importlib.util.find_spec", return_value=None),
+        patch("phonomill.online.shutil.which", return_value="/usr/bin/yt-dlp"),
     ):
         st = online.yt_dlp_status({"youtubeEnabled": True, "ytDlpPath": ""})
         assert st["source"] == "path"
@@ -115,7 +115,7 @@ def test_preview_youtube_disabled_by_default():
 
 
 def test_preview_youtube_asks_playlist_choice_for_video_with_list():
-    with patch("earforge.online.yt_dlp_status", return_value={"enabled": True, "available": True, "source": "python"}):
+    with patch("phonomill.online.yt_dlp_status", return_value={"enabled": True, "available": True, "source": "python"}):
         res = online._preview_youtube(
             "https://www.youtube.com/watch?v=abc123&list=PLxyz",
             {"youtubeEnabled": True},
@@ -126,7 +126,7 @@ def test_preview_youtube_asks_playlist_choice_for_video_with_list():
 
 
 def test_batch_options_fills_default_model_when_partial():
-    from earforge import batch
+    from phonomill import batch
 
     class FakeRuntime:
         selected = {"model": "large-q4", "gpu": False, "half": False, "decoderGpu": False, "threads": 4}

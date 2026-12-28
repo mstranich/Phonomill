@@ -22,7 +22,7 @@ MB = 1 << 20
 
 
 class ProjectError(Exception):
-    """The project body is not a valid Earforge project."""
+    """The project body is not a valid Phonomill project."""
 
 
 class VersionError(ProjectError):
@@ -43,9 +43,9 @@ def data_dir() -> Path:
     """Per-user fallback folder for projects whose media folder is read-only."""
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return Path(base) / "Earforge" / "projects"
+        return Path(base) / "Phonomill" / "projects"
     base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return Path(base) / "earforge" / "projects"
+    return Path(base) / "phonomill" / "projects"
 
 
 def validate(body) -> dict:
@@ -139,7 +139,7 @@ def load(path: Path) -> dict:
 
 def save(path: Path, doc: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".earforge-", suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".phonomill-", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
             json.dump(doc, handle, ensure_ascii=False)
@@ -165,8 +165,8 @@ def _stored_fingerprint(path: Path) -> str | None:
 def project_path(media: Path) -> Path:
     """Where the project for this media lives, never stealing another file's project."""
     parent = media.parent
-    beside = parent / f"{media.stem}.earforge.json"
-    full = parent / f"{media.name}.earforge.json"
+    beside = parent / f"{media.stem}.phonomill.json"
+    full = parent / f"{media.name}.phonomill.json"
     stem_clash = any(
         other != media
         and other.suffix.lower() in AUDIO | VIDEO
@@ -199,7 +199,7 @@ def _fallback_path(media: Path, target: Path) -> Path:
     fp = fingerprint(media)
     if candidate.exists() and stored not in (None, fp):
         digest = hashlib.sha1(str(media.parent).encode("utf-8")).hexdigest()[:8]
-        candidate = folder / f"{media.stem}.{digest}.earforge.json"
+        candidate = folder / f"{media.stem}.{digest}.phonomill.json"
     return candidate
 
 

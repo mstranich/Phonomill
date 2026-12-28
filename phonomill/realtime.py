@@ -30,7 +30,7 @@ CLIENT_EVENTS = {
     "input_audio_buffer.clear",
 }
 
-# Effective fixed parameters of earforge.streaming.Turns.
+# Effective fixed parameters of phonomill.streaming.Turns.
 EFFECTIVE_VAD = {
     "type": "server_vad",
     "threshold": 0.5,

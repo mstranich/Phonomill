@@ -100,7 +100,7 @@ import { PackageClient } from '../services/package-client.service';
                   canUseGpu()
                     ? 'Faster, uses NVIDIA memory'
                     : hasGpu()
-                      ? 'NVIDIA GPU detected — install earforge-cuda (scoop install earforge-cuda)'
+                      ? 'NVIDIA GPU detected — install phonomill-cuda (scoop install phonomill-cuda)'
                       : 'No NVIDIA GPU detected'
                 }}</small>
               </span>

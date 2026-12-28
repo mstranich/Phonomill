@@ -7,11 +7,11 @@ import wave
 import pytest
 from fastapi.testclient import TestClient
 
-from earforge import media, projects
-from earforge.app import app
+from phonomill import media, projects
+from phonomill.app import app
 
 client = TestClient(app)
-headers = {"X-Earforge": "1"}
+headers = {"X-Phonomill": "1"}
 
 
 @pytest.fixture
@@ -81,7 +81,7 @@ def test_validate_rejects_bad_cues(clip):
 
 
 def test_save_is_atomic(clip, tmp_path):
-    path = tmp_path / "out.earforge.json"
+    path = tmp_path / "out.phonomill.json"
     projects.save(path, body())
     assert path.is_file()
     assert not [p for p in tmp_path.iterdir() if p.suffix == ".tmp"]
@@ -91,10 +91,10 @@ def test_project_path_rules(clip, tmp_path):
     twin = tmp_path / "clip.mp3"
     twin.write_bytes(b"\x00")
     # Stem clash: this file keeps its own full-name project, never the twin's stem project.
-    assert projects.project_path(clip) == tmp_path / "clip.wav.earforge.json"
+    assert projects.project_path(clip) == tmp_path / "clip.wav.phonomill.json"
     solo = tmp_path / "solo.wav"
     solo.write_bytes(b"\x00")
-    assert projects.project_path(solo) == tmp_path / "solo.earforge.json"
+    assert projects.project_path(solo) == tmp_path / "solo.phonomill.json"
 
 
 def test_stem_project_stays_with_its_owner(clip, tmp_path):
@@ -104,9 +104,9 @@ def test_stem_project_stays_with_its_owner(clip, tmp_path):
     twin.write_bytes(b"\x00")
     mine = body()
     mine["media"]["fingerprint"] = projects.fingerprint(clip)
-    projects.save(tmp_path / "clip.earforge.json", mine)
-    assert projects.project_path(clip) == tmp_path / "clip.earforge.json"
-    assert projects.project_path(twin) == tmp_path / "clip.mp3.earforge.json"
+    projects.save(tmp_path / "clip.phonomill.json", mine)
+    assert projects.project_path(clip) == tmp_path / "clip.phonomill.json"
+    assert projects.project_path(twin) == tmp_path / "clip.mp3.phonomill.json"
 
 
 def test_fallback_disambiguates_name_clash(clip, tmp_path, monkeypatch):
@@ -116,11 +116,11 @@ def test_fallback_disambiguates_name_clash(clip, tmp_path, monkeypatch):
     monkeypatch.setattr(projects, "data_dir", lambda: fake)
     clash = body()
     clash["media"]["fingerprint"] = "0000"
-    projects.save(fake / "clip.earforge.json", clash)
-    path = projects._fallback_path(clip, tmp_path / "clip.earforge.json")
+    projects.save(fake / "clip.phonomill.json", clash)
+    path = projects._fallback_path(clip, tmp_path / "clip.phonomill.json")
     assert path.parent == fake
-    assert path.name != "clip.earforge.json"
-    assert path.name.endswith(".earforge.json")
+    assert path.name != "clip.phonomill.json"
+    assert path.name.endswith(".phonomill.json")
 
 
 def test_routes(clip, tmp_path):
@@ -130,7 +130,7 @@ def test_routes(clip, tmp_path):
     assert client.get(url).status_code == 404
     r = client.put(url, content=json.dumps(body()), headers=headers)
     assert r.status_code == 200 and r.json()["revision"] == 1
-    stored = tmp_path / "clip.earforge.json"
+    stored = tmp_path / "clip.phonomill.json"
     assert stored.is_file()
     assert client.get(url).json()["media"]["fingerprint"] == projects.fingerprint(clip)
     conflict = client.put(url, content=json.dumps(body(revision=0)), headers=headers)
@@ -164,7 +164,7 @@ def test_models_are_validated_and_kept(clip):
 
 
 def test_catalog_identity_is_stable():
-    from earforge import catalog
+    from phonomill import catalog
 
     small, large = catalog.IDENTITY["q4"], catalog.IDENTITY["large-q4"]
     assert small["repo"] == "rjwittams/cohere-transcribe-2-nano-onnx-q4"

@@ -5,7 +5,7 @@
 // Two stores: one small record per transcript (for the list and for keeping the newest few dozen), and one record per
 // chunk of words. A save during transcription writes just the chunks that are new, so it costs the same at minute 90
 // as at minute 1. (Version 1 kept each transcript as one record and rewrote all of it on every save.)
-const DB = "earforge", META = "transcripts", CHUNKS = "chunks", SPEAKERS = "speakers", KEEP = 40;
+const DB = "phonomill", META = "transcripts", CHUNKS = "chunks", SPEAKERS = "speakers", KEEP = 40;
 let db = null;
 function open() {
     db ??= new Promise((resolve) => {

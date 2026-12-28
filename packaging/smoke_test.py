@@ -1,4 +1,4 @@
-"""Smoke test for the packaged Earforge executable."""
+"""Smoke test for the packaged Phonomill executable."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import httpx
 def run_smoke(exe: Path, models_dir: Path | None = None, port: int = 18333) -> None:
     env = os.environ.copy()
     if models_dir is not None:
-        env["EARFORGE_MODELS_DIR"] = str(models_dir)
+        env["PHONOMILL_MODELS_DIR"] = str(models_dir)
     # Force CPU-only check for base smoke test
     env["CUDA_VISIBLE_DEVICES"] = "-1"
 
@@ -70,7 +70,7 @@ def run_smoke(exe: Path, models_dir: Path | None = None, port: int = 18333) -> N
         inv = httpx.get(f"{base}/api/models", timeout=5.0).json()
         if inv["q4"]["have"] == inv["q4"]["size"]:
             t1 = time.perf_counter()
-            headers = {"Origin": base, "X-Earforge": "1"}
+            headers = {"Origin": base, "X-Phonomill": "1"}
             load_r = httpx.post(
                 f"{base}/api/load",
                 headers=headers,
@@ -93,6 +93,6 @@ def run_smoke(exe: Path, models_dir: Path | None = None, port: int = 18333) -> N
 
 
 if __name__ == "__main__":
-    exe_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("dist/earforge/earforge.exe")
+    exe_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("dist/phonomill/phonomill.exe")
     models_path = Path(sys.argv[2]) if len(sys.argv) > 2 else None
     run_smoke(exe_path, models_path)

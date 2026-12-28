@@ -127,9 +127,9 @@ describe('LocalFolderService', () => {
     const service = new LocalFolderService();
     const sub = makeDirHandle('subfolder');
     const wav = makeFileHandle('talk.wav').handle;
-    const wavProject = makeFileHandle('talk.earforge.json').handle;
+    const wavProject = makeFileHandle('talk.phonomill.json').handle;
     const mp4 = makeFileHandle('demo.mp4').handle;
-    const orphanProject = makeFileHandle('moved.earforge.json').handle;
+    const orphanProject = makeFileHandle('moved.phonomill.json').handle;
     const ignored = makeFileHandle('notes.txt').handle;
 
     const dir = makeDirHandle('root', [ignored, orphanProject, mp4, wavProject, wav, sub]);
@@ -139,7 +139,7 @@ describe('LocalFolderService', () => {
       ['directory', 'subfolder'],
       ['media', 'demo.mp4'],
       ['media', 'talk.wav'],
-      ['project', 'moved.earforge.json'],
+      ['project', 'moved.phonomill.json'],
     ]);
     expect(entries[1]).toMatchObject({ kind: 'media', video: true, hasProject: false });
     expect(entries[2]).toMatchObject({ kind: 'media', video: false, hasProject: true });
@@ -172,7 +172,7 @@ describe('LocalFolderService', () => {
     const loaded = await store.load();
     expect(loaded?.words[0].text).toBe('first');
 
-    const fileHandle = makeFileHandle('other.earforge.json', JSON.stringify(sampleDoc('other.wav')), 200);
+    const fileHandle = makeFileHandle('other.phonomill.json', JSON.stringify(sampleDoc('other.wav')), 200);
     const conflictDir = makeDirHandle('conflict', [fileHandle.handle]);
     const conflictStore = new DirectoryProjectStore(conflictDir, 'other.wav');
     await conflictStore.load();
@@ -180,7 +180,7 @@ describe('LocalFolderService', () => {
     const conflictResult = await conflictStore.save(sampleDoc('other.wav', 'local'), 1);
     expect(conflictResult.status).toBe('conflict');
 
-    const roFile = makeFileHandle('ro.earforge.json', JSON.stringify(sampleDoc('ro.wav')), 100, {
+    const roFile = makeFileHandle('ro.phonomill.json', JSON.stringify(sampleDoc('ro.wav')), 100, {
       readonly: true,
     });
     const roDir = makeDirHandle('ro', [roFile.handle]);

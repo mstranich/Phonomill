@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from earforge import app as server
+from phonomill import app as server
 
 client = TestClient(server.app)
 

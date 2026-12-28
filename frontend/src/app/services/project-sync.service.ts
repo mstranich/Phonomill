@@ -98,7 +98,7 @@ class HttpProjectStore implements ProjectStore {
     try {
       res = await fetch(`/api/media/${encodeURIComponent(this.ref)}/project`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-Earforge': '1' },
+        headers: { 'Content-Type': 'application/json', 'X-Phonomill': '1' },
         body: JSON.stringify({ ...doc, revision }),
       });
     } catch {
@@ -280,10 +280,10 @@ export class ProjectSession {
 export class ProjectSync {
   constructor() {
     if (typeof window !== 'undefined') {
-      // Desktop bridge flush hook; earforge/desktop.py calls this on window close.
+      // Desktop bridge flush hook; phonomill/desktop.py calls this on window close.
       (
-        window as unknown as { __earforgeFlushProjects?: () => Promise<void> }
-      ).__earforgeFlushProjects = () => this.session()?.flush() ?? Promise.resolve();
+        window as unknown as { __phonomillFlushProjects?: () => Promise<void> }
+      ).__phonomillFlushProjects = () => this.session()?.flush() ?? Promise.resolve();
     }
   }
 

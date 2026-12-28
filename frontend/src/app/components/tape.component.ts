@@ -75,6 +75,10 @@ const MIN_RANGE_SECONDS = 0.05;
       cursor: pointer;
       user-select: none;
       overflow: hidden;
+      background: #101113;
+      border-radius: 9px;
+      padding: 6px 10px 4px;
+      box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.8);
     }
     .tape {
       position: relative;
@@ -143,7 +147,7 @@ const MIN_RANGE_SECONDS = 0.05;
       top: 0;
       bottom: 0;
       width: 2px;
-      background: var(--ink);
+      background: var(--signal);
       z-index: 2;
       pointer-events: none;
     }
@@ -157,7 +161,7 @@ const MIN_RANGE_SECONDS = 0.05;
       top: 0;
       padding-left: 5px;
       font-size: 12px;
-      color: var(--graphite);
+      color: #a0a4ad;
     }
   `,
 })
@@ -422,7 +426,7 @@ export class TapeComponent implements AfterViewInit, OnDestroy {
 
     if (!peaks || peaks.length === 0 || !dur || dur <= 0) return;
 
-    const defaultColor = styles.getPropertyValue('--graphite').trim() || '#5f6670';
+    const defaultColor = '#f1f3f5';
     const maxDrawWidth = Math.min(width, (dur / span) * width);
     const barCount = Math.max(20, Math.round(maxDrawWidth / 4));
     ctx.lineWidth = 2;

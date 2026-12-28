@@ -1,4 +1,4 @@
-"""Hot-swappable public API/WebUI listener sharing the single Earforge Runtime."""
+"""Hot-swappable public API/WebUI listener sharing the single Phonomill Runtime."""
 
 from __future__ import annotations
 

@@ -1,9 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from earforge import app as app_mod
-from earforge.runtime import Runtime
-from earforge.settings import DEFAULT_SETTINGS, SettingsError, SettingsStore, validate
+from phonomill import app as app_mod
+from phonomill.runtime import Runtime
+from phonomill.settings import DEFAULT_SETTINGS, SettingsError, SettingsStore, validate
 
 
 def test_defaults_when_missing(tmp_path):
@@ -58,7 +58,7 @@ def test_unwritable_path_preserves_last_valid(tmp_path, monkeypatch):
     def fail_replace(_src, _dst):
         raise OSError("read-only filesystem")
 
-    monkeypatch.setattr("earforge.settings.os.replace", fail_replace)
+    monkeypatch.setattr("phonomill.settings.os.replace", fail_replace)
     with pytest.raises(OSError):
         store.save({"threads": 12})
     assert store.get()["threads"] == 6
@@ -91,11 +91,11 @@ def test_settings_api_and_requires_reload(tmp_path, monkeypatch):
 
     # Simulate a loaded worker profile so changing threads marks requiresReload=True.
     rt.profile = ("q4", False, False, False, 4)
-    r = client.put("/api/settings", json={"threads": 8}, headers={"X-Earforge": "1"})
+    r = client.put("/api/settings", json={"threads": 8}, headers={"X-Phonomill": "1"})
     assert r.status_code == 200
     body = r.json()
     assert body["settings"]["threads"] == 8
     assert body["requiresReload"] is True
 
-    bad = client.put("/api/settings", json={"threads": 999}, headers={"X-Earforge": "1"})
+    bad = client.put("/api/settings", json={"threads": 999}, headers={"X-Phonomill": "1"})
     assert bad.status_code == 422

@@ -8,11 +8,11 @@ import sys
 import pytest
 
 import serve
-from earforge import autostart, catalog, engine
+from phonomill import autostart, catalog, engine
 
 
 def test_catalog_source_mode_uses_repo_models(monkeypatch):
-    monkeypatch.delenv("EARFORGE_MODELS_DIR", raising=False)
+    monkeypatch.delenv("PHONOMILL_MODELS_DIR", raising=False)
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     root = catalog.assets_root()
     assert (root / "assets" / "translations.json").is_file()
@@ -23,40 +23,40 @@ def test_catalog_frozen_mode_separates_assets_and_models(monkeypatch, tmp_path):
     bundle_dir = tmp_path / "bundle" / "_internal"
     bundle_dir.mkdir(parents=True)
     local_app = tmp_path / "LocalAppData"
-    monkeypatch.delenv("EARFORGE_MODELS_DIR", raising=False)
+    monkeypatch.delenv("PHONOMILL_MODELS_DIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(local_app))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(bundle_dir), raising=False)
 
     assert catalog.assets_root() == bundle_dir
     if os.name == "nt":
-        assert catalog.models_dir() == local_app / "Earforge" / "models"
+        assert catalog.models_dir() == local_app / "Phonomill" / "models"
     else:
         assert catalog.models_dir().name == "models"
 
 
 def test_catalog_models_dir_env_override(monkeypatch, tmp_path):
     custom = tmp_path / "custom-models"
-    monkeypatch.setenv("EARFORGE_MODELS_DIR", str(custom))
+    monkeypatch.setenv("PHONOMILL_MODELS_DIR", str(custom))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert catalog.models_dir() == custom
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows Scoop layout test")
 def test_autostart_frozen_prefers_scoop_current(monkeypatch, tmp_path):
-    apps = tmp_path / "scoop" / "apps" / "earforge"
+    apps = tmp_path / "scoop" / "apps" / "phonomill"
     ver = apps / "0.1.0"
     cur = apps / "current"
     ver.mkdir(parents=True)
     cur.mkdir(parents=True)
-    (ver / "earforge.exe").write_bytes(b"")
-    (cur / "earforge.exe").write_bytes(b"")
+    (ver / "phonomill.exe").write_bytes(b"")
+    (cur / "phonomill.exe").write_bytes(b"")
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", str(ver / "earforge.exe"))
+    monkeypatch.setattr(sys, "executable", str(ver / "phonomill.exe"))
 
     cmd = autostart.command_line()
-    expected = f'"{cur / "earforge.exe"}" --tray'
+    expected = f'"{cur / "phonomill.exe"}" --tray'
     assert cmd == expected
 
 
@@ -66,13 +66,13 @@ def test_engine_cuda_bin_dirs_discovers_override_and_scoop_sibling(monkeypatch, 
     (override / "nvidia" / "cublas" / "bin").mkdir(parents=True)
 
     apps = tmp_path / "scoop" / "apps"
-    earforge_cur = apps / "earforge" / "current"
-    cuda_cur = apps / "earforge-cuda" / "current" / "nvidia" / "cudnn" / "bin"
-    earforge_cur.mkdir(parents=True)
+    phonomill_cur = apps / "phonomill" / "current"
+    cuda_cur = apps / "phonomill-cuda" / "current" / "nvidia" / "cudnn" / "bin"
+    phonomill_cur.mkdir(parents=True)
     cuda_cur.mkdir(parents=True)
 
-    monkeypatch.setenv("EARFORGE_CUDA_DIR", str(override))
-    monkeypatch.setattr(sys, "executable", str(earforge_cur / "earforge.exe"))
+    monkeypatch.setenv("PHONOMILL_CUDA_DIR", str(override))
+    monkeypatch.setattr(sys, "executable", str(phonomill_cur / "phonomill.exe"))
 
     found = engine.cuda_bin_dirs()
     assert (override / "nvidia" / "cublas" / "bin") in found
@@ -85,15 +85,15 @@ def test_cuda_libraries_available_detects_missing_provider_in_frozen_mode(monkey
     (bundle / "onnxruntime" / "capi").mkdir(parents=True)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-    monkeypatch.delenv("EARFORGE_CUDA_DIR", raising=False)
+    monkeypatch.delenv("PHONOMILL_CUDA_DIR", raising=False)
     assert catalog.cuda_libraries_available() is False
 
-    # Add provider DLL + CUDA DLL via EARFORGE_CUDA_DIR -> True
+    # Add provider DLL + CUDA DLL via PHONOMILL_CUDA_DIR -> True
     (bundle / "onnxruntime" / "capi" / "onnxruntime_providers_cuda.dll").write_bytes(b"")
     cuda_dir = tmp_path / "cuda"
     (cuda_dir / "nvidia" / "cublas" / "bin").mkdir(parents=True)
     (cuda_dir / "nvidia" / "cublas" / "bin" / "cublas64_12.dll").write_bytes(b"")
-    monkeypatch.setenv("EARFORGE_CUDA_DIR", str(cuda_dir))
+    monkeypatch.setenv("PHONOMILL_CUDA_DIR", str(cuda_dir))
     assert catalog.cuda_libraries_available() is True
 
 

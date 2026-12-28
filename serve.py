@@ -1,4 +1,4 @@
-"""Earforge local launcher and model installer."""
+"""Phonomill local launcher and model installer."""
 
 import argparse
 import multiprocessing
@@ -8,8 +8,8 @@ import sys
 import threading
 import webbrowser
 
-from earforge.catalog import FILES, install, inventory
-from earforge.settings import SettingsStore
+from phonomill.catalog import FILES, install, inventory
+from phonomill.settings import SettingsStore
 
 
 def _ensure_stdio():
@@ -33,7 +33,7 @@ def _ensure_stdio():
 def main():
     multiprocessing.freeze_support()
     _ensure_stdio()
-    parser = argparse.ArgumentParser(description="Earforge")
+    parser = argparse.ArgumentParser(description="Phonomill")
     parser.add_argument("-p", "--port", type=int, help="Port for --webui / --no-open mode")
     parser.add_argument(
         "--webui", action="store_true", help="Open the browser instead of the desktop app"
@@ -65,7 +65,7 @@ def main():
 
     import uvicorn
 
-    from earforge import app as app_mod
+    from phonomill import app as app_mod
 
     settings_store = SettingsStore()
     desktop_mode = not (args.webui or args.no_open)
@@ -100,7 +100,7 @@ def main():
         if desktop_mode:
             app_mod._internal_port = port
         else:
-            print(f"Serving Earforge at {url}", flush=True)
+            print(f"Serving Phonomill at {url}", flush=True)
         config = uvicorn.Config(
             app_mod.app,
             host=bind_host,
@@ -124,7 +124,7 @@ def main():
                     )
                 except OSError as exc:
                     print(f"Could not start public API listener: {exc}", flush=True)
-            from earforge import desktop
+            from phonomill import desktop
 
             desktop.run(server, [listener], url, desktop.storage_dir(), start_hidden=args.tray)
         else:

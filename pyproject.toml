@@ -1,5 +1,5 @@
 [project]
-name="earforge"
+name="phonomill"
 version="0.1.0"
 requires-python=">=3.12,<3.13"
 dependencies=[
@@ -37,15 +37,15 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["earforge"]
+packages = ["phonomill"]
 py-modules = ["serve"]
 include-package-data = true
 
 [tool.setuptools.package-data]
-earforge = ["*.json"]
+phonomill = ["*.json"]
 
 [project.scripts]
-earforge = "serve:main"
+phonomill = "serve:main"
 
 [tool.ruff]
 line-length = 105

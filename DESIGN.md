@@ -1,41 +1,65 @@
 ---
-name: Earforge
+name: Phonomill
 description: A local workspace for checking speech against its words
 colors:
-  paper: "#f1f2f4"
+  paper: "#efeeeb"
   card: "#ffffff"
-  ink: "#202326"
-  graphite: "#5f6670"
-  rule: "#d9dce1"
-  tape: "#2b59c3"
-  tape-soft: "#e4ebf8"
+  chassis: "#c4c2be"
+  chassis-rule: "#aba9a4"
+  status-bg: "#7c7a77"
+  status-border: "#63615e"
+  status-ink: "#f4f3f0"
+  menu-bg: "#787673"
+  menu-border: "#5e5c59"
+  menu-ink: "#ffffff"
+  btn-bg: "#dcdad5"
+  btn-border: "#b8b6b0"
+  edit-bg: "#fafaf8"
+  edit-border: "#787a7f"
+  ink: "#18181a"
+  graphite: "#55575c"
+  rule: "#787a7f"
+  tape: "#1e1f22"
+  tape-soft: "#dcdad5"
   on-tape: "#ffffff"
-  signal: "#d33a2c"
-  on-signal: "#ffffff"
-  ok: "#15803d"
-  speaker-1: "#2b59c3"
-  speaker-2: "#b45309"
-  speaker-3: "#0f766e"
-  speaker-4: "#7c3aed"
-  speaker-5: "#be185d"
-  speaker-6: "#4d7c0f"
-  paper-dark: "#121417"
-  card-dark: "#1a1d21"
-  ink-dark: "#e8eaed"
-  graphite-dark: "#9aa1ab"
-  rule-dark: "#2c3036"
-  tape-dark: "#7fa2f0"
-  tape-soft-dark: "#1f2a40"
-  on-tape-dark: "#0d1424"
-  signal-dark: "#f0675a"
-  on-signal-dark: "#1d0b08"
-  ok-dark: "#63c58a"
-  speaker-1-dark: "#7fa2f0"
-  speaker-2-dark: "#f0a350"
-  speaker-3-dark: "#4fc4b4"
-  speaker-4-dark: "#b69cf5"
-  speaker-5-dark: "#f07fb4"
-  speaker-6-dark: "#a3c95a"
+  signal: "#f23800"
+  on-signal: "#f4f3f0"
+  ok: "#d93800"
+  speaker-1: "#00b4e6"
+  speaker-2: "#ff5b14"
+  speaker-3: "#ff1e6b"
+  speaker-4: "#22c55e"
+  speaker-5: "#facc15"
+  speaker-6: "#a855f7"
+  paper-dark: "#121315"
+  card-dark: "#1a1b1e"
+  chassis-dark: "#18191c"
+  chassis-rule-dark: "#2c2e33"
+  status-bg-dark: "#242529"
+  status-border-dark: "#36383e"
+  status-ink-dark: "#f1f2f4"
+  menu-bg-dark: "#3a3c42"
+  menu-border-dark: "#4e5058"
+  menu-ink-dark: "#f4f3f0"
+  btn-bg-dark: "#2a2b2f"
+  btn-border-dark: "#3d3f46"
+  edit-bg-dark: "#1a1b1e"
+  edit-border-dark: "#2c2e33"
+  ink-dark: "#f1f2f4"
+  graphite-dark: "#9a9da6"
+  rule-dark: "#2c2e33"
+  tape-dark: "#eaeae8"
+  tape-soft-dark: "#2a2b2f"
+  on-tape-dark: "#141517"
+  signal-dark: "#ff4d1a"
+  on-signal-dark: "#f4f3f0"
+  ok-dark: "#ff571a"
+  speaker-1-dark: "#00b4e6"
+  speaker-2-dark: "#ff5b14"
+  speaker-3-dark: "#ff1e6b"
+  speaker-4-dark: "#22c55e"
+  speaker-5-dark: "#facc15"
+  speaker-6-dark: "#a855f7"
 typography:
   display:
     fontFamily: "Recursive, ui-sans-serif, system-ui, sans-serif"
@@ -117,7 +141,7 @@ components:
     rounded: "{rounded.word}"
 ---
 
-# Design System: Earforge
+# Design System: Phonomill
 
 The [prototype](docs/design/prototype/index.html) applies this system to every view in card 006. It extends the identity of the current [WebUI](index.html).
 
@@ -249,3 +273,43 @@ A card above the tape says what happened, what is safe and what to do next. Erro
 - **Don't** put a card inside a card, except for a message in a dialog.
 - **Don't** hide an action behind hover or a right click alone.
 - **Don't** use monospace for ordinary labels.
+
+
+## Tactile Hardware Language (K.O. II System)
+
+Phonomill's visual identity draws from tactile audio hardware (inspired by the Teenage Engineering EP-133 K.O. II): anodized neutral surfaces, matte keycaps, recessed faders, and a high-contrast black LED display for audio waveforms.
+
+### Brand Icon
+- Circular black LED display (`#101012`) with four luminous segmented LED quadrants (`#FF3318` red-orange, `#FF1E6B` magenta, `#00B4E6` cyan, `#FF5B14` warm orange) separated by a crisp dark cross and dark center ring (`assets/phonomill.svg`, `assets/phonomill.ico`, `frontend/public/favicon.*`).
+
+### Surfaces & Layout
+- **Navigation rail (`.rail`)**: Warm anodized chassis gray (`--chassis: #c4c2be`, border `--chassis-rule: #aba9a4`). Inactive items sit flat on the chassis; hovering an inactive item reveals a light stone keycap (`--btn-bg`); the active route (`.current`) is a matte black keycap (`--tape: #1e1f22`, text `--on-tape: #ffffff`) that stays dark on hover.
+- **Status bar (`.status`)**: Darker metallic speaker-grille gray (`--status-bg: #7c7a77`, border `--status-border: #63615e`, text `--status-ink: #f4f3f0`) to separate it from the rail and main canvas. Clickable status items (`Nano on the CPU`, `RAM ...`) render as explicit dark-gray `USB`-style keycaps (`#605e5b`, border `#4c4a47`, white text), distinct from passive labels (`VRAM`, `CPU`).
+- **Transcript area (`.card.views`)**: Matte off-white (`--edit-bg: #fafaf8`, matching modal surfaces) separated from `--paper` by crisp dark-gray technical dividers (`--rule: #787a7f`).
+- **Segmented switches (`.seg`, e.g. `Script | Timeline | Tracks`)**: Mechanical interlocking push-button feel — unselected tabs sit raised in `--btn-bg` with a top highlight, while the active tab (`[aria-selected='true']`) sits physically recessed with an inner shadow (`inset 0 2px 4px`), conveying that pressing one pops the previous one up.
+- **Waveform tape (`app-tape`)**: Emulates a black LED display (`#101113`, rounded `9px` corners, recessed inner shadow). Default waveform bars render in LED white (`#f1f3f5`), time scale in `#a0a4ad`, playhead in LED orange (`var(--signal)`), and identified speakers in K.O. II LED colors (`--spk0..5`: `#00b4e6`, `#ff5b14`, `#ff1e6b`, `#22c55e`, `#facc15`, `#a855f7`).
+
+### Button Families & Universal Tactile States
+Every interactive button follows the same physical-keycap state grammar:
+- **Rest**: Crisp border, subtle top highlight (`inset 0 1px 0`), minimal bottom shadow.
+- **Hover**: Subtle lightening (`color-mix` ~12% toward white) and firmer border — never switches color family or overrides `.current`.
+- **Active (pressed)**: Tactile press (`translateY(1px)` + inner shadow + ~10% darkening).
+- **Focus (`:focus-visible`)**: Uniform `2px solid var(--signal)` (K.O. II orange) with `2px` offset.
+- **Disabled**: `opacity: 0.42`, no shadow or hover.
+
+Families:
+1. **Normal keycap (`.btn`, `select` — `ERASE` style)**: Light warm stone (`--btn-bg: #dcdad5`, border `#b8b6b0`, dark ink `#18181a`). Used for standard actions and comboboxes (`Language`, `Style`, `Speed`).
+2. **Primary / Highlighted keycap (`.btn.primary`, active nav — `SOUND` style)**: Matte charcoal-black (`--tape: #1e1f22`, white text). Also used for the `Open file` icon and status emphasis.
+3. **Dark control / Menu keycap (`.btn.menu`, `summary.btn`, `.btn.play`, status buttons — `USB` / `PLAY` style)**: Medium-dark gray (`--menu-bg: #787673`, white text). In `.btn.menu` (e.g. `Options`), the label is **Bold (`700`)** and the parameter summary (`.quiet`) is **Thin (`300`)**, both in white.
+4. **Record / Signal keycap (`.btn.record`, `.btn.stop` — `RECORD` style)**: Vivid K.O. II orange-red (`--signal: #f23800`, text `#f4f3f0`). Replaces classic red across recording controls and icons.
+
+### Toggles, Sliders & LED Indicators
+- **Unified toggles (`.switch`, `.toggle`)**: Single global fader-knob style across Settings, API, and Watch folders — narrow `8px` recessed black slot (`#101113`) with a `22px` overhanging circular gray knob (`#b6b8bc → #6d6f73`), illuminating the left slot with `var(--signal)` orange when active.
+- **Sliders (`input[type='range']`)**: Same recessed rounded black slot (`border-radius: 999px`) and `22px` circular gray knob, framed by three subtle `#9a9ca0` vertical guide ticks (left extreme at `11px`, center at `50%`, right extreme at `calc(100% - 11px)`). Speaker sensitivity changes debounce `regroupSpeakers` by `1000 ms` while updating the displayed value immediately.
+- **Recessed LED indicators (`.led`, `.led.on`, status-bar `.dot`)**: `8px` circular recessed wells (`#3d3e42` off, glowing K.O. II orange `#ff3b00` radial gradient with `0 0 6px` glow when on). Placed above nav buttons with native `title` tooltips:
+  - **Editor** (2 LEDs): transcription in progress, recording in progress.
+  - **Online** (1 LED): download in progress.
+  - **Batch** (1 LED): batch transcription in progress.
+  - **Watch folders** (2 LEDs): watching folders, brief `2.5 s` pulse when a new file is detected for batch.
+  - **API** (2 LEDs): API service exposed, serving an active external client.
+- **Status text & action alignment**: Positive/loaded status text (`--ok`) uses K.O. II orange (`#d93800` / `#ff571a`) for contrast; `Recent projects` action buttons right-align cleanly (`.grid td.row:last-child { justify-content: flex-end; }`); Online shows **Paste** when the query input is empty and **Search** when populated.

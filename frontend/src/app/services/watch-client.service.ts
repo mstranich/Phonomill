@@ -36,7 +36,7 @@ export interface WatchRuleInput {
 
 const MUTATION_HEADERS = {
   'Content-Type': 'application/json',
-  'X-Earforge': '1',
+  'X-Phonomill': '1',
 };
 
 async function readError(response: Response, fallback: string): Promise<string> {
@@ -113,7 +113,7 @@ export class WatchClientService {
   async remove(ruleId: string): Promise<void> {
     const response = await fetch(`/api/watch/${encodeURIComponent(ruleId)}`, {
       method: 'DELETE',
-      headers: { 'X-Earforge': '1' },
+      headers: { 'X-Phonomill': '1' },
     });
     if (!response.ok) {
       throw new Error(

@@ -14,8 +14,8 @@ In a client-server setup, the browser works on files stored on the client machin
 
 ## Acceptance criteria
 
-- [x] Let the user authorize a client-side working folder with `showDirectoryPicker({ mode: 'readwrite' })` and list supported media, `.earforge.json` projects and subfolders inside it to open in the Editor.
-- [x] Follow the same local-file behavior as Desktop: auto-save `name.earforge.json` beside the media in the authorized folder as the user edits, and export `.srt` only on explicit user request using the native save picker (`showSaveFilePicker` starting in the folder) or browser download so filename selection and overwrite confirmation are handled natively.
+- [x] Let the user authorize a client-side working folder with `showDirectoryPicker({ mode: 'readwrite' })` and list supported media, `.phonomill.json` projects and subfolders inside it to open in the Editor.
+- [x] Follow the same local-file behavior as Desktop: auto-save `name.phonomill.json` beside the media in the authorized folder as the user edits, and export `.srt` only on explicit user request using the native save picker (`showSaveFilePicker` starting in the folder) or browser download so filename selection and overwrite confirmation are handled natively.
 - [x] Persist folder handles in IndexedDB to resume recent work across sessions, checking and re-requesting read/write permission (`queryPermission` / `requestPermission`) and reporting missing, moved or read-only files cleanly.
 - [x] Fall back transparently to `<input type="file">`, drag & drop, and browser downloads (or `showSaveFilePicker` with `startIn` for single-file opens) when File System Access API is unavailable or outside a secure context. Keep TLS/HTTPS termination external to this card.
 

@@ -1,6 +1,6 @@
 # Single-Process Server and Public API Listener
 
-Earforge runs **one** Python server process with **one** `Runtime` and **one** ONNX speech worker so the model is never loaded twice in RAM or VRAM. All requests (Desktop, WebUI, Batch, and external Whisper API clients) share the same serialized inference queue.
+Phonomill runs **one** Python server process with **one** `Runtime` and **one** ONNX speech worker so the model is never loaded twice in RAM or VRAM. All requests (Desktop, WebUI, Batch, and external Whisper API clients) share the same serialized inference queue.
 
 ## Listeners
 

@@ -1,4 +1,4 @@
-# Earforge development
+# Phonomill development
 
 [Dependency map](../docs/design/README.md) · [Research](../docs/research/README.md)
 
@@ -19,14 +19,15 @@ Numbers indicate delivery order. Each spec lists its direct dependencies.
 - [013 · Process batches with a recoverable queue](013-lotes/README.md)
 - [014 · Automate watched folders](014-carpetas/README.md)
 - [015 · Run a background service with optional startup at sign-in](015-servicio-residente/README.md)
-- [016 · Control Earforge from the system tray](016-bandeja/README.md)
+- [016 · Control Phonomill from the system tray](016-bandeja/README.md)
 - [017 · Transcribe online sources](017-online-sources/README.md)
 - [018 · Edit subtitle timing and layout](018-subtitle-editing/README.md)
 - [019 · Store recent files and projects on disk](019-recent-storage/README.md)
 - [020 · Track the speech model behind each word](020-model-provenance/README.md)
 - [021 · Retranscribe a selected range](021-range-retranscription/README.md)
 - [022 · Pause and resume an unsaved live recording](022-pause-resume-recording/README.md)
-- [023 · Install Earforge with Scoop as a prebuilt Windows app](023-scoop-distribution/README.md)
+- [023 · Install Phonomill with Scoop as a prebuilt Windows app](023-scoop-distribution/README.md)
 - [024 · Add an OpenAI Realtime-compatible transcription endpoint](024-realtime-api/README.md)
+- [025 · Rebrand Phonomill to Phonomill](025-rebranding-phonomill/README.md)
 
 Parallel research after 003 · [Additional context at audio boundaries](../docs/research/boundaries.md)

@@ -54,14 +54,14 @@ class SettingsError(ValueError):
 
 
 def default_settings_path() -> Path:
-    env = os.environ.get("EARFORGE_SETTINGS")
+    env = os.environ.get("PHONOMILL_SETTINGS")
     if env:
         return Path(env)
     if os.name == "nt":
         base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-        return Path(base) / "Earforge" / "settings.toml"
+        return Path(base) / "Phonomill" / "settings.toml"
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "earforge" / "settings.toml"
+    return Path(base) / "phonomill" / "settings.toml"
 
 
 def validate(data: dict) -> dict:

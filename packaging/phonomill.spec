@@ -1,8 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller one-directory spec for Earforge (earforge.exe + earforge-gui.exe).
+"""PyInstaller one-directory spec for Phonomill (phonomill.exe + phonomill-gui.exe).
 
 Both executables share a single `_internal/` directory. NVIDIA CUDA libraries
-are excluded from the base archive and provided separately by `earforge-cuda`.
+are excluded from the base archive and provided separately by `phonomill-cuda`.
 """
 
 from pathlib import Path
@@ -12,8 +12,8 @@ ROOT = Path(SPECPATH).parent.resolve()
 
 datas = [
     (str(ROOT / "assets"), "assets"),
-    (str(ROOT / "earforge" / "q4.json"), "earforge"),
-    (str(ROOT / "earforge" / "large-q4.json"), "earforge"),
+    (str(ROOT / "phonomill" / "q4.json"), "phonomill"),
+    (str(ROOT / "phonomill" / "large-q4.json"), "phonomill"),
     (str(ROOT / "frontend" / "dist" / "browser"), "frontend/dist/browser"),
     (str(ROOT / "frontend" / "dist" / "desktop"), "frontend/dist/desktop"),
     (str(ROOT / "index.html"), "."),
@@ -35,10 +35,10 @@ hiddenimports = [
     "uvicorn.protocols.websockets.auto",
     "uvicorn.lifespan",
     "uvicorn.lifespan.on",
-    "earforge.engine",
-    "earforge.desktop",
-    "earforge.tray",
-    "earforge.windows_memory",
+    "phonomill.engine",
+    "phonomill.desktop",
+    "phonomill.tray",
+    "phonomill.windows_memory",
     "pystray._win32",
     "PIL._tkinter_finder",
 ]
@@ -73,7 +73,7 @@ a = Analysis(
 )
 
 # Exclude NVIDIA CUDA DLLs and ONNX Runtime GPU provider DLLs from the base archive.
-# They are provided separately by `earforge-cuda` to keep the base package small.
+# They are provided separately by `phonomill-cuda` to keep the base package small.
 _GPU_DLL_PREFIXES = (
     "cublas",
     "cudnn",
@@ -97,13 +97,13 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="earforge",
+    name="phonomill",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
     console=False,
-    icon=str(ROOT / "assets" / "earforge.ico"),
+    icon=str(ROOT / "assets" / "phonomill.ico"),
 )
 
 coll = COLLECT(
@@ -113,5 +113,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="earforge",
+    name="phonomill",
 )

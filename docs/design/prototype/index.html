@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Earforge design prototype</title>
+<title>Phonomill design prototype</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -127,7 +127,7 @@ const level = `<span class="level" role="meter" aria-label="Input level" aria-va
 const actions = `<div class="actions"><button type="button" class="action" data-go="file-idle">${icon("file", "l")}<span><b>Open file</b><span class="quiet">Audio or video. You can also drop it here.</span></span></button>
   <button type="button" class="action live" data-go="live-busy">${icon("mic", "l")}<span><b>Record live</b><span class="quiet">Microphone, an app, a tab or the screen.</span></span></button></div>`;
 const firstHome = `<div class="page first"><div><h1>What do you want to transcribe?</h1><p class="quiet">Your audio and text stay on this computer.</p></div>${actions}
-  <section class="card pad row"><div class="fill"><h2>Nano speech model <span class="quiet">on the CPU</span></h2><small>Download 522 MB once from Hugging Face. Earforge asks when you start, or you can get it ready now.</small></div>${btn("Change", "", 'data-go="model-idle"')}${btn("Download now", "", 'data-go="model-busy"')}</section></div>`;
+  <section class="card pad row"><div class="fill"><h2>Nano speech model <span class="quiet">on the CPU</span></h2><small>Download 522 MB once from Hugging Face. Phonomill asks when you start, or you can get it ready now.</small></div>${btn("Change", "", 'data-go="model-idle"')}${btn("Download now", "", 'data-go="model-busy"')}</section></div>`;
 const row = (cells, on) => `<tr class="${on ? "on" : ""}">${cells.map((c, i) => `<td class="${i ? "" : "name"}">${c}</td>`).join("")}</tr>`;
 const table = (heads, rows) => `<table class="grid"><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
 const returnHome = `<div class="page"><h1 hidden>Home</h1>${actions}
@@ -158,7 +158,7 @@ const PAGES = {
       row(["interview.mp4", "7.7 min", "SRT, project", '<b class="good">Done</b>', btn("Open in Editor", "", 'data-go="editor-video"')])])}</section><small>Live recording has priority. The queue pauses between chunks and continues afterwards.</small></div>`,
   "Watch folders": `<div class="page"><div class="row"><h1 class="fill">Watch folders</h1>${btn("Add folder", "primary")}</div><small>New files enter the Batch queue when they finish copying or syncing.</small>
     <section class="card">${field("D:\\Media\\Lectures", "MP4 and MKV, including subfolders. Nano on the CPU. SRT next to each file. Only new files.", `<span class="row">${btn("Edit")}${toggle("Watch D:\\Media\\Lectures", true)}</span>`)}${field("D:\\Media\\Interviews", "All audio and video. Speakers on. Project only. 1 file still syncing.", `<span class="row">${btn("Edit")}${toggle("Watch D:\\Media\\Interviews", true)}</span>`)}${field("E:\\Recorder", '<span class="err">The drive is not connected. Watching continues when it returns.</span>', `<span class="row">${btn("Edit")}${toggle("Watch E:\\Recorder", true)}</span>`)}</section></div>`,
-  API: `<div class="page"><h1>API</h1><section class="card"><div class="pad"><h2>Whisper-compatible access</h2></div>${field("Accept external clients", "Other programs on this computer can transcribe through Earforge. This window works either way.", toggle("Accept external clients", true))}${field("Address", "Available only on this computer.", `<span class="row"><code>http://127.0.0.1:8001/v1</code>${btn("Copy")}</span>`)}${field("Port", "Takes effect after a restart. Other programs must use the new address.", '<input type="number" aria-label="Port" value="8001" min="1024" max="65535">')}</section>
+  API: `<div class="page"><h1>API</h1><section class="card"><div class="pad"><h2>Whisper-compatible access</h2></div>${field("Accept external clients", "Other programs on this computer can transcribe through Phonomill. This window works either way.", toggle("Accept external clients", true))}${field("Address", "Available only on this computer.", `<span class="row"><code>http://127.0.0.1:8001/v1</code>${btn("Copy")}</span>`)}${field("Port", "Takes effect after a restart. Other programs must use the new address.", '<input type="number" aria-label="Port" value="8001" min="1024" max="65535">')}</section>
     <section class="card"><div class="pad"><h2>Try it</h2></div><div class="pad" style="padding-top:0"><pre>curl.exe http://127.0.0.1:8001/v1/audio/transcriptions -F "file=@bench.wav" -F model=nano -F response_format=srt</pre></div></section>
     <section class="card"><div class="pad"><h2>Background service</h2></div>${field('<span class="good">Running</span>', "Keeps working when you close the window.", `<span class="row">${btn("Restart")}${btn("Stop")}</span>`)}${field("Start when I sign in", "Runs as the current user, without a console.", toggle("Start when I sign in", false))}</section></div>`,
   Settings: `<div class="page"><h1>Settings</h1><section class="card"><div class="pad"><h2>Speech model</h2></div>${field("Nano", '522 MB on disk. <span class="good">Loaded on the CPU</span>', `<span class="row">${btn("Unload")}${btn("Remove")}</span>`)}${field("Cohere Transcribe 2B", "2.5 GB. Not installed", btn("Install"))}${field("Speaker voices", "27 MB on disk", btn("Remove"))}</section>
@@ -234,8 +234,8 @@ function show(id = location.hash.slice(1)) {
     const badge = name === "Batch" && batch ? (batch === "paused" ? "<small>Paused</small>" : `<small>${batch} files</small>`) : name === "Editor" && recording ? '<i class="rec"></i><span class="sr">Recording in progress</span>' : "";
     return `<button type="button" data-go="${ROUTES[name]}" ${name === area ? 'aria-current="page"' : ""} ${name === "Editor" && area !== "Editor" ? "disabled" : ""}>${icon(name)}<span>${name}</span>${badge}</button>`;
   }).join("");
-  app.innerHTML = `<header class="rail"><span class="brand">Earforge</span><button type="button" class="btn" data-menu aria-expanded="false">Menu</button><nav aria-label="Main">${nav}</nav></header><main>${body}</main><footer class="status" aria-label="Status">${status}</footer>${modal ? dialog(modal) : ""}`;
-  document.title = `${label} · Earforge design prototype`;
+  app.innerHTML = `<header class="rail"><span class="brand">Phonomill</span><button type="button" class="btn" data-menu aria-expanded="false">Menu</button><nav aria-label="Main">${nav}</nav></header><main>${body}</main><footer class="status" aria-label="Status">${status}</footer>${modal ? dialog(modal) : ""}`;
+  document.title = `${label} · Phonomill design prototype`;
   picker.value = id;
   app.querySelector("dialog")?.showModal();
 }

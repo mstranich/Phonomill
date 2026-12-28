@@ -3,10 +3,10 @@ import socket
 import httpx
 from fastapi.testclient import TestClient
 
-from earforge import app as app_mod
-from earforge import service
-from earforge.runtime import Runtime
-from earforge.settings import SettingsStore
+from phonomill import app as app_mod
+from phonomill import service
+from phonomill.runtime import Runtime
+from phonomill.settings import SettingsStore
 
 
 def _free_port() -> int:
@@ -34,7 +34,7 @@ def test_public_listener_hot_start_rebind_and_stop(tmp_path, monkeypatch):
         r = client.put(
             "/api/service",
             json={"apiEnabled": True, "port": p1},
-            headers={"X-Earforge": "1"},
+            headers={"X-Phonomill": "1"},
         )
         assert r.status_code == 200
         body = r.json()
@@ -44,13 +44,13 @@ def test_public_listener_hot_start_rebind_and_stop(tmp_path, monkeypatch):
 
         # Rebind to a new port in place.
         p2 = _free_port()
-        r = client.put("/api/service", json={"port": p2}, headers={"X-Earforge": "1"})
+        r = client.put("/api/service", json={"port": p2}, headers={"X-Phonomill": "1"})
         assert r.status_code == 200
         assert r.json()["activePort"] == p2
         assert httpx.get(f"http://127.0.0.1:{p2}/api/engine", timeout=3).status_code == 200
 
         # Disable stops the listener cleanly.
-        r = client.put("/api/service", json={"apiEnabled": False}, headers={"X-Earforge": "1"})
+        r = client.put("/api/service", json={"apiEnabled": False}, headers={"X-Phonomill": "1"})
         assert r.status_code == 200
         assert r.json()["running"] is False
     finally:
@@ -72,7 +72,7 @@ def test_port_conflict_returns_409_and_reverts(tmp_path, monkeypatch):
         r = client.put(
             "/api/service",
             json={"apiEnabled": True, "port": busy_port},
-            headers={"X-Earforge": "1"},
+            headers={"X-Phonomill": "1"},
         )
         assert r.status_code == 409
         assert rt.settings.get()["apiEnabled"] is False

@@ -286,7 +286,7 @@ def model_list(inventory, configured):
     """Describe installed models by their public names, in OpenAI format."""
     names = {**MODELS, WHISPER: configured}
     return {
-        name: {"id": name, "object": "model", "created": 0, "owned_by": "earforge"}
+        name: {"id": name, "object": "model", "created": 0, "owned_by": "phonomill"}
         for name, key in names.items()
         if inventory[key]["have"] == inventory[key]["size"]
     }

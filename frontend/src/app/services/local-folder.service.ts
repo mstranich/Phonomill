@@ -60,9 +60,9 @@ export interface OpenedFolderMedia {
 
 const AUDIO_EXTS = ['.wav', '.mp3', '.flac', '.ogg', '.oga', '.opus', '.m4a', '.aac'];
 const VIDEO_EXTS = ['.mp4', '.webm', '.mkv', '.mov', '.m4v'];
-const PROJECT_SUFFIX = '.earforge.json';
+const PROJECT_SUFFIX = '.phonomill.json';
 
-const DB_NAME = 'earforge-local-folders';
+const DB_NAME = 'phonomill-local-folders';
 const DB_VERSION = 1;
 const STORE_NAME = 'folders';
 
@@ -143,7 +143,7 @@ function dbDelete(db: IDBDatabase, id: string): Promise<void> {
 }
 
 /**
- * ProjectStore backed by a sidecar `<stem>.earforge.json` file inside a
+ * ProjectStore backed by a sidecar `<stem>.phonomill.json` file inside a
  * client-authorized File System Access API directory handle.
  */
 export class DirectoryProjectStore implements ProjectStore {

@@ -73,7 +73,7 @@ export class SpeechSessionService {
             const raw = (d.label || `Microphone ${i + 1}`)
               .replace(/^Default\s*-\s*/i, '')
               .replace(/^Communications\s*-\s*/i, '');
-            const label = /^Microphone[:\s]/i.test(raw) ? raw : `Microphone: ${raw}`;
+            const label = raw.replace(/^Microphone:\s*/i, '') || 'Default';
             return { deviceId: d.deviceId, label };
           }),
       );

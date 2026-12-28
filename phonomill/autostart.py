@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-APP_NAME = "Earforge"
+APP_NAME = "Phonomill"
 _WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
@@ -18,7 +18,7 @@ def _stable_scoop_exe(exe: Path) -> Path:
     """Prefer the stable Scoop `current` junction over a versioned directory."""
     if os.name != "nt":
         return exe
-    # Typical Scoop layout: <scoop>/apps/earforge/<version>/earforge-gui.exe
+    # Typical Scoop layout: <scoop>/apps/phonomill/<version>/phonomill-gui.exe
     # Keep the path unresolved so junctions like `current` stay intact.
     if exe.parent.name.lower() == "current":
         return exe
@@ -44,7 +44,7 @@ def command_line() -> str:
 
 def _xdg_desktop_file() -> Path:
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "autostart" / "earforge.desktop"
+    return Path(base) / "autostart" / "phonomill.desktop"
 
 
 def _win_read_run() -> str | None:

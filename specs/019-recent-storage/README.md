@@ -11,7 +11,7 @@ updated_at: 2026-12-25T20:22:30.000000Z
 
 # Store recent files and projects on disk
 
-Earforge is primarily a desktop application. Persist the recent files/projects index and related client state on disk in the OS-appropriate application data directory instead of relying on browser-only IndexedDB.
+Phonomill is primarily a desktop application. Persist the recent files/projects index and related client state on disk in the OS-appropriate application data directory instead of relying on browser-only IndexedDB.
 
 ## Acceptance criteria
 

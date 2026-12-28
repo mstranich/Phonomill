@@ -1,12 +1,12 @@
 # Persistent Settings
 
-Earforge stores server-owned engine preferences in a single TOML file so browser and desktop clients share the same configuration.
+Phonomill stores server-owned engine preferences in a single TOML file so browser and desktop clients share the same configuration.
 
 ## Location
 
-- Environment override: `EARFORGE_SETTINGS`
-- Windows: `%APPDATA%\Earforge\settings.toml`
-- Other platforms: `$XDG_CONFIG_HOME/earforge/settings.toml` (defaults to `~/.config/earforge/settings.toml`)
+- Environment override: `PHONOMILL_SETTINGS`
+- Windows: `%APPDATA%\Phonomill\settings.toml`
+- Other platforms: `$XDG_CONFIG_HOME/phonomill/settings.toml` (defaults to `~/.config/phonomill/settings.toml`)
 
 ## Schema and defaults
 
@@ -30,4 +30,4 @@ idle_seconds = 600    # integer, 0..86400 (0 disables auto-unload)
 ## Server vs browser-local data
 
 - **Server (`settings.toml`):** speech model, CPU/GPU profile, encoder precision, decoder device, thread count, and idle unload timeout.
-- **Browser-local (`localStorage` / IndexedDB):** UI-only preferences (e.g. ask-before-download toggle, subtitle layout limits) and live recordings pending keep/discard (`earforge-live`).
+- **Browser-local (`localStorage` / IndexedDB):** UI-only preferences (e.g. ask-before-download toggle, subtitle layout limits) and live recordings pending keep/discard (`phonomill-live`).

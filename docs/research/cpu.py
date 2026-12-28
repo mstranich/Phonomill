@@ -18,7 +18,7 @@ import onnxruntime as ort
 import psutil
 
 with patch.object(ort, "preload_dlls"):
-    from earforge import engine as e
+    from phonomill import engine as e
 root = Path(__file__).parent
 
 

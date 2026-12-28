@@ -16,9 +16,9 @@ from fastapi.testclient import TestClient
 from openai import AsyncOpenAI
 from starlette.websockets import WebSocketDisconnect
 
-from earforge import app as earforge_app
-from earforge import realtime
-from earforge.transcriptions import RequestError
+from phonomill import app as phonomill_app
+from phonomill import realtime
+from phonomill.transcriptions import RequestError
 
 
 def _pcm16_b64(samples: np.ndarray) -> str:
@@ -71,9 +71,9 @@ def _make_fake_env(monkeypatch, infer_fn=None, settings=None):
     def default_infer(opts, audio, emit=None):
         return _fake_result("hello world", opts.get("language") or "en")
 
-    monkeypatch.setattr(earforge_app.runtime.settings, "get", lambda: dict(cfg))
-    monkeypatch.setattr(earforge_app.runtime, "reserve", fake_reserve)
-    monkeypatch.setattr(earforge_app, "infer", infer_fn or default_infer)
+    monkeypatch.setattr(phonomill_app.runtime.settings, "get", lambda: dict(cfg))
+    monkeypatch.setattr(phonomill_app.runtime, "reserve", fake_reserve)
+    monkeypatch.setattr(phonomill_app, "infer", infer_fn or default_infer)
     return reserved, cfg
 
 
@@ -124,7 +124,7 @@ def test_manual_mode_and_session_update(monkeypatch):
         return _fake_result(f"turn {len(calls)}", opts.get("language") or "en")
 
     reserved, _cfg = _make_fake_env(monkeypatch, fake_infer)
-    client = TestClient(earforge_app.app)
+    client = TestClient(phonomill_app.app)
     with client.websocket_connect("/v1/realtime?intent=transcription") as ws:
         created = ws.receive_json()
         assert created["type"] == "session.created"
@@ -204,7 +204,7 @@ def test_manual_mode_and_session_update(monkeypatch):
 
 def test_errors_keep_session_usable(monkeypatch):
     _make_fake_env(monkeypatch)
-    client = TestClient(earforge_app.app)
+    client = TestClient(phonomill_app.app)
     with client.websocket_connect("/v1/realtime?intent=transcription") as ws:
         assert ws.receive_json()["type"] == "session.created"
 
@@ -282,7 +282,7 @@ def test_failed_turn_does_not_break_next_turn(monkeypatch):
         return _fake_result("recovered")
 
     _make_fake_env(monkeypatch, flaky_infer)
-    client = TestClient(earforge_app.app)
+    client = TestClient(phonomill_app.app)
     with client.websocket_connect("/v1/realtime?intent=transcription") as ws:
         assert ws.receive_json()["type"] == "session.created"
         ws.send_json(
@@ -311,7 +311,7 @@ def test_failed_turn_does_not_break_next_turn(monkeypatch):
 
 def test_server_vad_turn_events(monkeypatch):
     _make_fake_env(monkeypatch, lambda opts, audio, emit=None: _fake_result("vad hello"))
-    client = TestClient(earforge_app.app)
+    client = TestClient(phonomill_app.app)
     with client.websocket_connect("/v1/realtime?intent=transcription") as ws:
         created = ws.receive_json()
         assert created["session"]["audio"]["input"]["turn_detection"]["type"] == "server_vad"
@@ -344,7 +344,7 @@ def test_server_vad_turn_events(monkeypatch):
 
 def test_query_params_model_and_language(monkeypatch):
     _make_fake_env(monkeypatch, settings={"model": "large-q4"})
-    client = TestClient(earforge_app.app)
+    client = TestClient(phonomill_app.app)
     with client.websocket_connect("/v1/realtime?intent=transcription&model=nano&language=es") as ws:
         created = ws.receive_json()
         assert created["type"] == "session.created"
@@ -371,7 +371,7 @@ def test_query_params_model_and_language(monkeypatch):
 
 def test_access_control_disabled_api(monkeypatch):
     _make_fake_env(monkeypatch, settings={"apiEnabled": False})
-    client = TestClient(earforge_app.app)
+    client = TestClient(phonomill_app.app)
     with pytest.raises(WebSocketDisconnect) as exc_info, client.websocket_connect(
         "/v1/realtime?intent=transcription"
     ):
@@ -388,7 +388,7 @@ def _free_port() -> int:
 def test_openai_sdk_against_local_server(monkeypatch):
     _make_fake_env(monkeypatch, lambda opts, audio, emit=None: _fake_result("sdk transcript"))
     port = _free_port()
-    config = uvicorn.Config(earforge_app.app, host="127.0.0.1", port=port, log_level="error")
+    config = uvicorn.Config(phonomill_app.app, host="127.0.0.1", port=port, log_level="error")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

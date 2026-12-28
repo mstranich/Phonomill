@@ -3,8 +3,8 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from earforge import app
-from earforge.transcriptions import PATH, RATE
+from phonomill import app
+from phonomill.transcriptions import PATH, RATE
 
 client = TestClient(app.app)
 

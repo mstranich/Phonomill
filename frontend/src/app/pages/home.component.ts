@@ -260,7 +260,7 @@ export class HomeComponent implements OnInit {
     }
     if (!this.nanoInstalled()) {
       const mb = this.nanoInfo()?.size ? Math.round(this.nanoInfo()!.size / 1e6) : 522;
-      return `Download ${mb} MB once from Hugging Face. Earforge asks when you start, or you can get it ready now.`;
+      return `Download ${mb} MB once from Hugging Face. Phonomill asks when you start, or you can get it ready now.`;
     }
     return gpu
       ? `NVIDIA GPU detected: ${gpu}. Ready on this computer.`

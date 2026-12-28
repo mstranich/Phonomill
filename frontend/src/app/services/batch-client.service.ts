@@ -27,7 +27,7 @@ export interface OpenedBatchJob {
 export class BatchClient {
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly headers = new HttpHeaders({ 'X-Earforge': '1' });
+  private readonly headers = new HttpHeaders({ 'X-Phonomill': '1' });
 
   readonly jobs = signal<BatchJob[]>([]);
   readonly error = signal<string | null>(null);
