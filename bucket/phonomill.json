@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local speech transcription, diarization, subtitles, and translation app",
   "homepage": "https://github.com/mstranich/Phonomill",
   "license": "MIT",
@@ -11,8 +11,8 @@
   },
   "architecture": {
     "64bit": {
-      "url": "https://github.com/mstranich/Phonomill/releases/download/v0.1.0/phonomill-0.1.0-windows-x64.zip",
-      "hash": "67e591cd950632f9237c72a0727bbfed786d8d1cdd0b275bc62103081a2f82ec"
+      "url": "https://github.com/mstranich/Phonomill/releases/download/v0.1.1/phonomill-0.1.1-windows-x64.zip",
+      "hash": "316caf891252433051b103439f94878284a8c37afe002e328c6790c83471a084"
     }
   },
   "bin": [
