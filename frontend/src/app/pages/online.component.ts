@@ -40,7 +40,8 @@ interface EpisodeItem {
     <div class="page">
       <h1>Online</h1>
 
-      <form class="row" (ngSubmit)="search()">
+      @if (isDesktop) {
+        <form class="row" (ngSubmit)="search()">
         <select
           name="source"
           aria-label="Source"
@@ -75,6 +76,11 @@ interface EpisodeItem {
       <small>
         Nothing is requested until you search or preview a link. Downloads stay on this computer.
       </small>
+      } @else {
+        <section class="card pad readonly-banner" role="note">
+          <span>Read-only in the browser. Open the desktop app to search, paste URLs, or start downloads.</span>
+        </section>
+      }
       <div class="sr-only" aria-live="polite">{{ liveAnnouncement() }}</div>
 
       @if (youtubeNotice(); as yn) {
@@ -570,6 +576,7 @@ interface EpisodeItem {
 export class OnlineComponent implements OnInit {
   protected readonly online = inject(OnlineClientService);
   protected readonly platform = inject(PLATFORM_ADAPTER);
+  protected readonly isDesktop = this.platform.target === 'desktop';
   private readonly session = inject(MediaSessionService);
   private readonly router = inject(Router);
 

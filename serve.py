@@ -99,6 +99,7 @@ def main():
         url = f"http://localhost:{port}/"
         if desktop_mode:
             app_mod._internal_port = port
+            app_mod.init_desktop_token()
         else:
             print(f"Serving Phonomill at {url}", flush=True)
         config = uvicorn.Config(

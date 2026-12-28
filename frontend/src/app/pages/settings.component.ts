@@ -59,31 +59,35 @@ const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
               }
             </div>
             <span class="row">
-              @if (entry.key !== 'voice' && isLoaded(entry.key)) {
-                <button type="button" class="btn" [disabled]="engine.busy()" (click)="unload()">
-                  Unload
-                </button>
-              } @else if (entry.key !== 'voice' && entry.installed && !isLoaded(entry.key)) {
-                <button
-                  type="button"
-                  class="btn"
-                  [disabled]="engine.busy()"
-                  (click)="loadSpecificModel(entry.key)"
-                >
-                  Load
-                </button>
+              @if (engine.capabilities().canControlEngine) {
+                @if (entry.key !== 'voice' && isLoaded(entry.key)) {
+                  <button type="button" class="btn" [disabled]="engine.busy()" (click)="unload()">
+                    Unload
+                  </button>
+                } @else if (entry.key !== 'voice' && entry.installed && !isLoaded(entry.key)) {
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="engine.busy()"
+                    (click)="loadSpecificModel(entry.key)"
+                  >
+                    Load
+                  </button>
+                }
               }
-              @if (!entry.installed) {
-                <button
-                  type="button"
-                  class="btn"
-                  [disabled]="!!entry.progress"
-                  (click)="packages.download(entry.key)"
-                >
-                  Install
-                </button>
-              } @else {
-                <button type="button" class="btn" (click)="confirmRemove(entry.key)">Remove</button>
+              @if (engine.capabilities().canManageModels) {
+                @if (!entry.installed) {
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="!!entry.progress"
+                    (click)="packages.download(entry.key)"
+                  >
+                    Install
+                  </button>
+                } @else {
+                  <button type="button" class="btn" (click)="confirmRemove(entry.key)">Remove</button>
+                }
               }
             </span>
           </div>
@@ -95,8 +99,9 @@ const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
         }
       </section>
 
-      <section class="card">
-        <div class="pad"><h2>Processing</h2></div>
+      @if (engine.capabilities().canManageDevice) {
+        <section class="card">
+          <div class="pad"><h2>Processing</h2></div>
         @if (engine.error()) {
           <div class="pad err" role="alert">{{ engine.error() }}</div>
         }
@@ -214,6 +219,7 @@ const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
           </div>
         </div>
       </section>
+      }
 
       <section class="card">
         <div class="pad"><h2>Editor</h2></div>
@@ -273,26 +279,29 @@ const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
             <button type="button" class="btn" disabled>Manage</button>
           </div>
         }
-        <div class="field">
-          <div>
-            <b>Downloads</b>
-            <small>Ask before downloading a model or language.</small>
+        @if (engine.capabilities().canManageModels) {
+          <div class="field">
+            <div>
+              <b>Downloads</b>
+              <small>Ask before downloading a model or language.</small>
+            </div>
+            <input
+              type="checkbox"
+              role="switch"
+              class="switch"
+              aria-label="Ask before downloading"
+              [ngModel]="askDownload()"
+              (ngModelChange)="setAskDownload($event)"
+              name="askDownload"
+            />
           </div>
-          <input
-            type="checkbox"
-            role="switch"
-            class="switch"
-            aria-label="Ask before downloading"
-            [ngModel]="askDownload()"
-            (ngModelChange)="setAskDownload($event)"
-            name="askDownload"
-          />
-        </div>
+        }
       </section>
 
-      <section class="card">
-        <div class="row pad">
-          <h2 class="fill">Online sources</h2>
+      @if (engine.capabilities().canManageOnline) {
+        <section class="card">
+          <div class="row pad">
+            <h2 class="fill">Online sources</h2>
           @if (onlineSaved()) {
             <small class="good" aria-live="polite">Saved</small>
           }
@@ -402,8 +411,9 @@ const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
           </span>
         </div>
       </section>
+      }
 
-      @if (autostartSupported()) {
+      @if (autostartSupported() && engine.capabilities().canManageAutostart) {
         <section class="card">
           <div class="pad"><h2>Startup</h2></div>
           <div class="field">

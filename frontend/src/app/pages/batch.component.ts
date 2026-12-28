@@ -106,7 +106,7 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
                   <i [style.width.%]="percent(job)"></i>
                 </div>
                 <span class="quiet">{{ percent(job) }}%</span>
-                @if (job.status === 'running' || job.status === 'waiting') {
+                @if (isDesktop && (job.status === 'running' || job.status === 'waiting')) {
                   <button
                     type="button"
                     class="btn"
@@ -126,7 +126,7 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
                     &#10005;
                   </button>
                 }
-                @if (job.status === 'paused') {
+                @if (isDesktop && job.status === 'paused') {
                   <button
                     type="button"
                     class="btn"
@@ -146,7 +146,7 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
                     &#10005;
                   </button>
                 }
-                @if (job.status !== 'running') {
+                @if (isDesktop && job.status !== 'running') {
                   <button
                     type="button"
                     class="btn"
@@ -174,14 +174,16 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
           <section class="card" aria-label="Finished">
             <div class="head row">
               <span class="fill">Finished</span>
-              <button
-                type="button"
-                class="btn"
-                title="Remove finished entries from this list (keeps files on disk)"
-                (click)="batch.clearFinished()"
-              >
-                Clear finished
-              </button>
+              @if (isDesktop) {
+                <button
+                  type="button"
+                  class="btn"
+                  title="Remove finished entries from this list (keeps files on disk)"
+                  (click)="batch.clearFinished()"
+                >
+                  Clear finished
+                </button>
+              }
             </div>
             @for (job of finished(); track job.id) {
               <div class="row job">
@@ -190,7 +192,7 @@ const FINISHED = new Set(['done', 'failed', 'cancelled']);
                 @if (job.note) {
                   <small class="quiet">{{ job.note }}</small>
                 }
-                @if (job.status === 'done') {
+                @if (isDesktop && job.status === 'done') {
                   <button
                     type="button"
                     class="btn"

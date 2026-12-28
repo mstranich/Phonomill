@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import secrets
 import threading
 from collections import deque
 from contextlib import asynccontextmanager
@@ -72,6 +73,47 @@ translator = Translator()
 runtime = Runtime(gpu)
 public_listener = service.PublicListener()
 _internal_port: int | None = None
+_desktop_token: str | None = None
+_DESKTOP_COOKIE = "phonomill_desktop"
+_DESKTOP_ONLY_SETTING_KEYS = frozenset(
+    {"youtubeEnabled", "ytDlpPath", "onlineDownloadsDir", "onlineMaxMb", "onlineTimeoutSec"}
+)
+
+
+def init_desktop_token() -> str:
+    global _desktop_token
+    _desktop_token = secrets.token_urlsafe(32)
+    return _desktop_token
+
+
+def request_scope(request: Request) -> str:
+    """Classify a request into 'desktop', 'localhost', or 'remote'."""
+    client_host = request.client.host if request.client else None
+    server = request.scope.get("server")
+    server_port = server[1] if server else None
+    if _internal_port is not None:
+        if server_port == _internal_port and (
+            service.is_loopback(client_host) or client_host == "testclient"
+        ):
+            if _desktop_token is None or request.cookies.get(_DESKTOP_COOKIE) == _desktop_token:
+                return "desktop"
+    elif client_host == "testclient":
+        return "desktop"
+    if service.is_loopback(client_host):
+        return "localhost"
+    return "remote"
+
+
+def _require_desktop(request: Request) -> None:
+    if request_scope(request) != "desktop":
+        raise HTTPException(403, "Desktop session required")
+
+
+def _require_local(request: Request) -> None:
+    if request_scope(request) not in ("desktop", "localhost"):
+        raise HTTPException(403, "Local access required")
+
+
 runs = deque(maxlen=500)
 peak = 0
 # Serializes project revision check-and-write so two PUTs cannot both win the
@@ -168,10 +210,22 @@ def desktop_root():
 
 @app.get("/desktop/")
 @app.get("/desktop/{path}")
-def desktop(path: str = ""):
+def desktop(request: Request, path: str = ""):
+    if _internal_port is not None:
+        server = request.scope.get("server")
+        if not server or server[1] != _internal_port:
+            raise HTTPException(404)
     res = _serve_dist(_desktop_dist_dir(), path)
     if res is None:
         raise HTTPException(404)
+    if _desktop_token is not None:
+        res.set_cookie(
+            _DESKTOP_COOKIE,
+            _desktop_token,
+            httponly=True,
+            samesite="strict",
+            path="/",
+        )
     return res
 
 
@@ -189,10 +243,16 @@ def webui(request: Request, path: str = ""):
     return res
 
 
+@app.get("/api/capabilities")
+def get_capabilities(request: Request):
+    return service.capabilities_for_scope(request_scope(request))
+
+
 # Media is served straight from disk; the ref hides the path and Range lets players seek.
 @app.get("/api/media/{ref}")
 @app.head("/api/media/{ref}")
 def media(ref: str, request: Request):
+    _require_local(request)
     if not same_origin(request):
         raise HTTPException(403)
     site = request.headers.get("sec-fetch-site")
@@ -208,6 +268,7 @@ def media(ref: str, request: Request):
 
 
 def _media_project_path(ref: str, request: Request) -> Path:
+    _require_local(request)
     if not same_origin(request):
         raise HTTPException(403)
     site = request.headers.get("sec-fetch-site")
@@ -287,12 +348,14 @@ def _require_same_origin(request: Request) -> None:
 
 @app.get("/api/recent")
 def list_recent(request: Request):
+    _require_local(request)
     _require_same_origin(request)
     return {"items": recent.recent_store.list_items()}
 
 
 @app.post("/api/recent/{item_id}/open")
 def open_recent(item_id: str, request: Request):
+    _require_local(request)
     _require_same_origin(request)
     entry = recent.recent_store.get_entry(item_id)
     if entry is None:
@@ -307,6 +370,7 @@ def open_recent(item_id: str, request: Request):
 
 @app.get("/api/recent/{item_id}/project")
 def get_recent_project(item_id: str, request: Request):
+    _require_local(request)
     _require_same_origin(request)
     entry = recent.recent_store.get_entry(item_id)
     if entry is None:
@@ -329,6 +393,7 @@ def get_recent_project(item_id: str, request: Request):
 
 @app.post("/api/recent/{item_id}/relocate")
 async def relocate_recent(item_id: str, request: Request):
+    _require_local(request)
     _require_same_origin(request)
     try:
         body = await request.json()
@@ -351,6 +416,7 @@ async def relocate_recent(item_id: str, request: Request):
 
 @app.delete("/api/recent/{item_id}")
 def delete_recent(item_id: str, request: Request):
+    _require_local(request)
     _require_same_origin(request)
     if not recent.recent_store.remove(item_id):
         raise HTTPException(404, "Recent entry not found")
@@ -367,6 +433,7 @@ def online_status():
 
 @app.post("/api/online/search")
 async def online_search(request: Request):
+    _require_desktop(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -382,6 +449,7 @@ async def online_search(request: Request):
 
 @app.post("/api/online/preview")
 async def online_preview(request: Request):
+    _require_desktop(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -405,6 +473,7 @@ def online_downloads_list():
 
 @app.post("/api/online/downloads")
 async def online_downloads_start(request: Request):
+    _require_desktop(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -420,14 +489,16 @@ async def online_downloads_start(request: Request):
 
 
 @app.post("/api/online/downloads/{job_id}/cancel")
-def online_downloads_cancel(job_id: str):
+def online_downloads_cancel(job_id: str, request: Request):
+    _require_desktop(request)
     if not online.downloads.cancel(job_id):
         raise HTTPException(404, "No such download")
     return online.downloads.list_jobs(runtime.settings.get())
 
 
 @app.post("/api/online/downloads/{job_id}/open")
-def online_downloads_open(job_id: str):
+def online_downloads_open(job_id: str, request: Request):
+    _require_desktop(request)
     opened = online.downloads.open_download(job_id)
     if opened is None:
         raise HTTPException(404, "No finished download to open")
@@ -435,13 +506,15 @@ def online_downloads_open(job_id: str):
 
 
 @app.post("/api/online/downloads/clear")
-def online_downloads_clear():
+def online_downloads_clear(request: Request):
+    _require_desktop(request)
     online.downloads.clear_finished()
     return online.downloads.list_jobs(runtime.settings.get())
 
 
 @app.delete("/api/online/downloads/{job_id}")
-def online_downloads_remove(job_id: str):
+def online_downloads_remove(job_id: str, request: Request):
+    _require_desktop(request)
     if not online.downloads.remove(job_id):
         raise HTTPException(404, "No finished download to remove")
     return online.downloads.list_jobs(runtime.settings.get())
@@ -449,6 +522,7 @@ def online_downloads_remove(job_id: str):
 
 @app.post("/api/online/proxy")
 async def online_proxy(request: Request):
+    _require_desktop(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -473,13 +547,15 @@ def batch_list():
 
 
 @app.post("/api/batch/clear")
-def batch_clear():
+def batch_clear(request: Request):
+    _require_desktop(request)
     batch.queue.clear_finished()
     return batch.queue.list()
 
 
 @app.post("/api/batch/{job_id}/{action}")
-def batch_action(job_id: str, action: str):
+def batch_action(job_id: str, action: str, request: Request):
+    _require_desktop(request)
     if action not in _BATCH_ACTIONS or batch.queue.job(job_id) is None:
         raise HTTPException(404, "No such job")
     getattr(batch.queue, action)(job_id)
@@ -488,6 +564,7 @@ def batch_action(job_id: str, action: str):
 
 @app.put("/api/batch/order")
 async def batch_order(request: Request):
+    _require_desktop(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -501,6 +578,7 @@ async def batch_order(request: Request):
 
 @app.post("/api/batch/open")
 async def batch_open(request: Request):
+    _require_desktop(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -518,6 +596,7 @@ def watch_list():
 
 @app.post("/api/watch")
 async def watch_create(request: Request):
+    _require_desktop(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -532,6 +611,7 @@ async def watch_create(request: Request):
 
 @app.patch("/api/watch/{rule_id}")
 async def watch_update(rule_id: str, request: Request):
+    _require_desktop(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -545,7 +625,8 @@ async def watch_update(rule_id: str, request: Request):
 
 
 @app.delete("/api/watch/{rule_id}")
-def watch_delete(rule_id: str):
+def watch_delete(rule_id: str, request: Request):
+    _require_desktop(request)
     if not watch.watcher.delete(rule_id):
         raise HTTPException(404, "No such watched folder")
     return watch.watcher.list()
@@ -577,7 +658,8 @@ def usage():
 
 
 @app.post("/api/models/{key}")
-async def download(key: str):
+async def download(key: str, request: Request):
+    _require_local(request)
     if key not in catalog.FILES:
         raise HTTPException(404)
     queue = asyncio.Queue()
@@ -604,7 +686,8 @@ async def download(key: str):
 
 
 @app.delete("/api/models/{key}")
-def remove(key: str):
+def remove(key: str, request: Request):
+    _require_local(request)
     if key not in catalog.FILES:
         raise HTTPException(404)
     if key == "rt" or key in catalog.TRANSLATIONS:
@@ -624,10 +707,18 @@ def get_settings():
 
 @app.put("/api/settings")
 async def put_settings(request: Request):
+    _require_local(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
         raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    if isinstance(body, dict) and request_scope(request) != "desktop":
+        restricted = sorted(k for k in body if k in _DESKTOP_ONLY_SETTING_KEYS)
+        if restricted:
+            raise HTTPException(
+                403,
+                f"Desktop session required to change online settings: {', '.join(restricted)}",
+            )
     try:
         return runtime.update_settings(body)
     except ValueError as exc:
@@ -637,12 +728,14 @@ async def put_settings(request: Request):
 
 
 @app.get("/api/autostart")
-def get_autostart():
+def get_autostart(request: Request):
+    _require_local(request)
     return {"enabled": autostart.is_enabled(), "supported": autostart.is_supported()}
 
 
 @app.put("/api/autostart")
 async def put_autostart(request: Request):
+    _require_local(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -665,6 +758,7 @@ def get_service():
 
 @app.put("/api/service")
 async def put_service(request: Request):
+    _require_local(request)
     try:
         body = json.loads(await request.body())
     except ValueError as exc:
@@ -674,6 +768,8 @@ async def put_service(request: Request):
     patch = {
         k: body[k] for k in ("apiEnabled", "port", "lanEnabled", "internetEnabled") if k in body
     }
+    if patch.get("apiEnabled") is False and request_scope(request) != "desktop":
+        raise HTTPException(403, "Desktop session required to disable the API & WebUI service")
     prev = runtime.settings.get()
     try:
         saved = runtime.settings.save(patch)
@@ -702,13 +798,15 @@ def status():
 
 
 @app.post("/api/unload")
-def unload():
+def unload(request: Request):
+    _require_local(request)
     runtime.unload()
     return runtime.status()
 
 
 @app.post("/api/load")
-def load(opts: dict):
+def load(opts: dict, request: Request):
+    _require_local(request)
     try:
         return runtime.load(opts)
     except Busy as exc:

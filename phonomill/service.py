@@ -28,6 +28,37 @@ def detect_lan_ip() -> str | None:
     return None
 
 
+def is_loopback(client_host: str | None) -> bool:
+    """Return True if client_host is a loopback address."""
+    if not client_host:
+        return False
+    if client_host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(client_host).is_loopback
+    except ValueError:
+        return False
+
+
+def capabilities_for_scope(scope: str) -> dict:
+    """Return the permission flags exposed to clients for a trust scope."""
+    is_desktop = scope == "desktop"
+    is_local = scope in ("desktop", "localhost")
+    return {
+        "scope": scope,
+        "canManageService": is_local,
+        "canToggleApi": is_desktop,
+        "canManageAutostart": is_local,
+        "canManageModels": is_local,
+        "canManageDevice": is_local,
+        "canControlEngine": is_local,
+        "canManageOnline": is_desktop,
+        "canManageBatch": is_desktop,
+        "canManageWatch": is_desktop,
+        "canAccessServerMedia": is_local,
+    }
+
+
 def is_client_allowed(
     client_host: str | None, *, lan_enabled: bool, internet_enabled: bool
 ) -> bool:

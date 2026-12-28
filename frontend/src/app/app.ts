@@ -79,6 +79,14 @@ export class App implements OnInit {
     });
   }
   protected readonly apiEnabled = this.engine.apiEnabled;
+  protected readonly showApiNav = computed(() => {
+    const cap = this.engine.capabilities();
+    return cap.canManageService || this.engine.lanEnabled();
+  });
+  protected readonly showOnlineNav = computed(() => {
+    const cap = this.engine.capabilities();
+    return cap.canManageOnline || cap.scope !== 'remote' || this.engine.onlineEnabled();
+  });
   protected readonly apiServing = computed(
     () =>
       this.apiEnabled() &&

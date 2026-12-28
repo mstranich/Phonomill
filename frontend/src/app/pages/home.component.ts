@@ -59,8 +59,10 @@ import { SpeechSessionService } from '../services/speech-session.service';
             </h2>
             <small>{{ modelSubtitle() }}</small>
           </div>
-          <button type="button" class="btn" (click)="engine.openModelDialog()">Change</button>
-          @if (!nanoInstalled() && !nanoDownloading()) {
+          @if (engine.capabilities().canControlEngine) {
+            <button type="button" class="btn" (click)="engine.openModelDialog()">Change</button>
+          }
+          @if (engine.capabilities().canManageModels && !nanoInstalled() && !nanoDownloading()) {
             <button type="button" class="btn" (click)="downloadNano()">Download now</button>
           }
         </section>

@@ -69,18 +69,22 @@ type BusyAction = 'api' | 'lan' | 'internet' | 'port' | null;
               }
             </small>
           </div>
-          <button
-            type="button"
-            role="switch"
-            class="switch"
-            [class.on]="status()?.apiEnabled"
-            [attr.aria-checked]="status()?.apiEnabled ?? false"
-            aria-label="Enable API and WebUI service"
-            [disabled]="busy() || loading()"
-            (click)="toggleApi()"
-          >
-            <span class="knob"></span>
-          </button>
+          @if (engine.capabilities().canToggleApi) {
+            <button
+              type="button"
+              role="switch"
+              class="switch"
+              [class.on]="status()?.apiEnabled"
+              [attr.aria-checked]="status()?.apiEnabled ?? false"
+              aria-label="Enable API and WebUI service"
+              [disabled]="busy() || loading()"
+              (click)="toggleApi()"
+            >
+              <span class="knob"></span>
+            </button>
+          } @else {
+            <span class="good">{{ status()?.running ? 'Running' : 'Stopped' }}</span>
+          }
         </div>
 
         @if (status()?.running) {
@@ -145,8 +149,9 @@ type BusyAction = 'api' | 'lan' | 'internet' | 'port' | null;
         }
       </section>
 
-      <section class="card">
-        <div class="pad"><h2>Network &amp; port</h2></div>
+      @if (engine.capabilities().canManageService) {
+        <section class="card">
+          <div class="pad"><h2>Network &amp; port</h2></div>
 
         <div class="field">
           <div>
@@ -235,6 +240,7 @@ type BusyAction = 'api' | 'lan' | 'internet' | 'port' | null;
           </button>
         </div>
       </section>
+      }
 
       <dialog
         #internetDlg
@@ -343,7 +349,7 @@ export class ApiComponent implements OnInit {
   @ViewChild('internetDlg') private readonly internetDlg?: ElementRef<HTMLDialogElement>;
 
   private readonly http = inject(HttpClient);
-  private readonly engine = inject(EngineClient);
+  protected readonly engine = inject(EngineClient);
   private readonly headers = new HttpHeaders({ 'X-Phonomill': '1' });
 
   protected readonly status = signal<ServiceStatus | null>(null);

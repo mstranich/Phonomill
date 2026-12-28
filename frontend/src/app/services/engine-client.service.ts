@@ -78,6 +78,34 @@ export interface RunTimingStats {
   liveUpdateSec?: number;
 }
 
+export interface Capabilities {
+  scope: 'desktop' | 'localhost' | 'remote';
+  canManageService: boolean;
+  canToggleApi: boolean;
+  canManageAutostart: boolean;
+  canManageModels: boolean;
+  canManageDevice: boolean;
+  canControlEngine: boolean;
+  canManageOnline: boolean;
+  canManageBatch: boolean;
+  canManageWatch: boolean;
+  canAccessServerMedia: boolean;
+}
+
+const RESTRICTIVE_CAPABILITIES: Capabilities = {
+  scope: 'remote',
+  canManageService: false,
+  canToggleApi: false,
+  canManageAutostart: false,
+  canManageModels: false,
+  canManageDevice: false,
+  canControlEngine: false,
+  canManageOnline: false,
+  canManageBatch: false,
+  canManageWatch: false,
+  canAccessServerMedia: false,
+};
+
 @Injectable({ providedIn: 'root' })
 export class EngineClient {
   private readonly http = inject(HttpClient);
@@ -93,8 +121,14 @@ export class EngineClient {
   readonly lastTiming = signal<RunTimingStats | null>(null);
   readonly rightNotice = signal<string>('');
   readonly apiEnabled = signal(false);
+  readonly lanEnabled = signal(false);
+  readonly onlineEnabled = signal(false);
+  readonly capabilities = signal<Capabilities>(RESTRICTIVE_CAPABILITIES);
 
   openModelDialog(): void {
+    if (!this.capabilities().canControlEngine) {
+      return;
+    }
     this.error.set(null);
     this.dialogOpen.set(true);
   }
@@ -118,17 +152,30 @@ export class EngineClient {
             engine: this.http.get<EngineStatus>('/api/engine').pipe(catchError(() => of(null))),
             usage: this.http.get<UsageStatus>('/api/usage').pipe(catchError(() => of(null))),
             service: this.http
-              .get<{ apiEnabled?: boolean }>('/api/service')
+              .get<{ apiEnabled?: boolean; lanEnabled?: boolean }>('/api/service')
+              .pipe(catchError(() => of(null))),
+            capabilities: this.http
+              .get<Capabilities>('/api/capabilities')
+              .pipe(catchError(() => of(null))),
+            online: this.http
+              .get<{ youtubeEnabled?: boolean }>('/api/online/status')
               .pipe(catchError(() => of(null))),
           }),
         ),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(({ engine, usage, service }) => {
+      .subscribe(({ engine, usage, service, capabilities, online }) => {
         this.engine.set(engine);
         this.usage.set(usage);
         if (service !== null) {
           this.apiEnabled.set(Boolean(service.apiEnabled));
+          this.lanEnabled.set(Boolean(service.lanEnabled));
+        }
+        if (capabilities !== null) {
+          this.capabilities.set(capabilities);
+        }
+        if (online !== null) {
+          this.onlineEnabled.set(Boolean(online.youtubeEnabled));
         }
         this.offline.set(engine === null && usage === null);
       });

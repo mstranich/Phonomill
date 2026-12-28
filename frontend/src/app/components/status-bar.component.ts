@@ -20,10 +20,17 @@ import { SpeechSessionService } from '../services/speech-session.service';
       } @else if (!anyModelInstalled()) {
         <span><i class="dot"></i>No speech model installed</span>
       } @else {
-        <button type="button" data-model-dialog (click)="engine.openModelDialog()">
-          <i class="dot" [style.--c]="dotColor()"></i><b>{{ modelShort() }}</b
-          >{{ ' ' + modelSuffix() }}
-        </button>
+        @if (engine.capabilities().canControlEngine) {
+          <button type="button" data-model-dialog (click)="engine.openModelDialog()">
+            <i class="dot" [style.--c]="dotColor()"></i><b>{{ modelShort() }}</b
+            >{{ ' ' + modelSuffix() }}
+          </button>
+        } @else {
+          <span data-model-readonly>
+            <i class="dot" [style.--c]="dotColor()"></i><b>{{ modelShort() }}</b
+            >{{ ' ' + modelSuffix() }}
+          </span>
+        }
 
         @if (engine.engine()?.loaded) {
           <span class="popover-host" [class.show]="ramOpen()">
@@ -43,17 +50,19 @@ import { SpeechSessionService } from '../services/speech-session.service';
                   >GPU, all programs <i>{{ gpuTotalRam() }}</i></span
                 >
               }
-              <div class="row tip-actions">
-                <button type="button" class="btn" (click)="openModel()">Change</button>
-                <button
-                  type="button"
-                  class="btn"
-                  [disabled]="!engine.engine()?.loaded || engine.busy()"
-                  (click)="unload()"
-                >
-                  Unload
-                </button>
-              </div>
+              @if (engine.capabilities().canControlEngine) {
+                <div class="row tip-actions">
+                  <button type="button" class="btn" (click)="openModel()">Change</button>
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="!engine.engine()?.loaded || engine.busy()"
+                    (click)="unload()"
+                  >
+                    Unload
+                  </button>
+                </div>
+              }
             </div>
           </span>
         } @else {
