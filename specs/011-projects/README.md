@@ -1,11 +1,11 @@
 ---
-status: complete
+status: archived
 created: 2026-12-19
 priority: high
 depends_on:
 - '010'
 created_at: 2026-12-19T12:00:00.000000Z
-updated_at: 2026-12-19T12:00:00.000000Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Save projects as JSON linked to their media
@@ -21,4 +21,4 @@ Make the JSON project the source of truth for a transcript. Treat SRT as an outp
 - [x] After a live recording offer to save or discard the audio and project. Store saved recordings in a configurable folder. Offer an undecided recording on Home, also after a crash.
 - [x] List recent projects on Home with their status and resume interrupted work. Import transcripts stored by the current browser and existing JSON exports.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

@@ -1,11 +1,11 @@
 ---
-status: complete
+status: archived
 created: 2026-12-19
 priority: high
 depends_on:
 - '007'
 created_at: 2026-12-19T12:00:00.000000Z
-updated_at: 2026-12-24T00:35:35.000000Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Work on local folders from the browser
@@ -19,4 +19,4 @@ In a client-server setup, the browser works on files stored on the client machin
 - [x] Persist folder handles in IndexedDB to resume recent work across sessions, checking and re-requesting read/write permission (`queryPermission` / `requestPermission`) and reporting missing, moved or read-only files cleanly.
 - [x] Fall back transparently to `<input type="file">`, drag & drop, and browser downloads (or `showSaveFilePicker` with `startIn` for single-file opens) when File System Access API is unavailable or outside a secure context. Keep TLS/HTTPS termination external to this card.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

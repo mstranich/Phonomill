@@ -1,11 +1,11 @@
 ---
-status: complete
+status: archived
 created: 2026-12-17
 priority: high
 depends_on:
 - '006'
 created_at: 2026-12-17T19:15:40.388077Z
-updated_at: 2026-12-17T19:15:40.388077Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Angular WebUI migration
@@ -23,4 +23,4 @@ Implement the [reviewed design](../006-frontend-design/README.md) incrementally.
 - [x] Integrate file transcription and live dictation over the existing API with progress, cancellation and recoverable errors. Keep local video playback in the browser and send audio blocks without uploading a copy of the video.
 - [x] Serve Angular at `/` and keep the original WebUI at `/legacy/`. Verify parity before retiring it. Keep podcasts available until [017](../017-online-sources/README.md) replaces them. Cover microphone and tab capture, media selection, podcasts, synchronized playback, timeline, editing, speakers, translation, exports, saved transcripts, engine controls, storage and measurements. Document manual checks where automation is unavailable.
 
-[Review](review.md) · [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Review](review.md) Â· [Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

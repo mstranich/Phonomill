@@ -1,11 +1,11 @@
 ---
-status: complete
+status: archived
 created: 2026-12-16
 priority: medium
 depends_on:
 - '007'
 created_at: 2026-12-16T15:40:55.464245600Z
-updated_at: 2026-12-17T19:15:40.388077Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Open local media in the desktop app
@@ -19,4 +19,4 @@ Host the [shared Angular desktop build](../007-angular-webui/README.md) in a nat
 - [x] Make the active window own the file dialog. Read authorized local files directly on the server without uploading or copying them. Test seeking and saving.
 - [x] Keep the manually started HTTP server and independent browser access available after the window closes.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

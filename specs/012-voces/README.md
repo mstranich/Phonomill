@@ -1,11 +1,11 @@
 ---
-status: complete
+status: archived
 created: 2026-12-16
 priority: high
 depends_on:
 - '009'
 created_at: 2026-12-16T15:40:55.068890800Z
-updated_at: 2026-12-24T13:51:48Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Configure diarization and correct speaker assignments
@@ -19,4 +19,4 @@ Preserve speaker labels in exports from the server and WebUI.
 - [x] Test speaker changes, manual naming, merging and short turns. Mark inherited labels.
 - [x] Export JSON with speaker IDs and optional speaker labels in SRT. Split cues at speaker changes and test unlabeled exports.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

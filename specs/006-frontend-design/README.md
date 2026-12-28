@@ -1,11 +1,11 @@
 ---
-status: complete
+status: archived
 created: 2026-12-16
 priority: high
 depends_on:
 - '005'
 created_at: 2026-12-16T15:40:55.151599Z
-updated_at: 2026-12-19T14:07:56.831705Z
+updated_at: 2026-12-28T15:46:00Z
 completed_at: 2026-12-19T14:07:56.831705Z
 transitions:
 - status: in-progress
@@ -26,4 +26,4 @@ Plan the Angular migration around the working WebUI and the [005 engine controls
 - [x] Diagram the Angular architecture in PlantUML and SVG. Use strict TypeScript, Signals for UI state, Angular CDK for accessible interactions and custom styles. Define the HTTP and WebSocket services.
 - [x] Specify browser and desktop build configurations in one Angular workspace. Share views and application logic. Define platform adapters for opening files, capture and saving, including unavailable capabilities. Keep native access out of the browser build.
 
-[Design system](../../DESIGN.md) · [Prototype](../../docs/design/prototype/index.html) · [Architecture and workflow review](../../docs/design/frontend.md) · [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design system](../../DESIGN.md) Â· [Prototype](../../docs/design/prototype/index.html) Â· [Architecture and workflow review](../../docs/design/frontend.md) Â· [Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

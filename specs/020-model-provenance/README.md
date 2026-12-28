@@ -1,11 +1,11 @@
 ---
-status: complete
+status: archived
 created: 2026-12-21
 priority: high
 depends_on:
 - '011'
 created_at: 2026-12-21T19:00:00.000000Z
-updated_at: 2026-12-21T19:00:00.000000Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Track the speech model behind each word
@@ -19,4 +19,4 @@ A transcript can mix models when a file is resumed or retranscribed with another
 - [x] Show the model name when the pointer rests on a subtitle in Script, Timeline and Tracks. Keep identifiers out of the interface.
 - [x] Retranscribe the whole file or only the missing parts with a chosen model.
 
-[Design](../../docs/design/projects.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/projects.md) Â· [Research](../../docs/research/README.md)

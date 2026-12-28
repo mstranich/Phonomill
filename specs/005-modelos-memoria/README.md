@@ -1,11 +1,11 @@
 ---
-status: complete
+status: archived
 created: 2026-12-16
 priority: high
 depends_on:
 - '004'
 created_at: 2026-12-16T15:40:54.991212200Z
-updated_at: 2026-12-17T18:47:49.425017Z
+updated_at: 2026-12-28T15:46:00Z
 completed_at: 2026-12-17T18:47:49.425017Z
 transitions:
 - status: complete
@@ -36,4 +36,4 @@ uv run --offline --locked python -X utf8 -m docs.research.standalone
 
 [Lifecycle tests](../../tests/test_runtime.py) check CPU isolation, process exit, idle timeout, queued requests, profile reservations and reload. [Browser tests](../../tests/browser.py) exercise both speech models, refresh, unloading during a multi-block file and the existing editing and dictation workflows. CUDA execution and physical VRAM release require a separate GPU run. Windows per-process accounting uses NVML with a dedicated-memory counter fallback. Missing readings are displayed as unavailable.
 
-[User guide](../../docs/user-guide/README.md#control-speech-memory) · [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[User guide](../../docs/user-guide/README.md#control-speech-memory) Â· [Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

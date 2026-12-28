@@ -1,9 +1,9 @@
 ---
-status: complete
+status: archived
 created: 2026-12-16
 priority: critical
 created_at: 2026-12-16T15:39:47.467032700Z
-updated_at: 2026-12-16T18:14:55.108207300Z
+updated_at: 2026-12-28T15:46:00Z
 completed_at: 2026-12-16T18:14:55.108207300Z
 transitions:
 - status: complete
@@ -21,7 +21,7 @@ Extend FastAPI to transcribe audio and video without opening a browser. Keep the
 - [x] Preserve the `/api` and `/api/speech` contracts. Verify file selection, playback, editing and export in the WebUI. Test offline on CPU and document size and codec limits.
 - [x] Provide a [user guide](../../docs/user-guide/README.md) covering setup, WebUI exports, PowerShell, the Python SDK, file limits and troubleshooting.
 
-[Spike 003](../003-backend-python/README.md) · [Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Spike 003](../003-backend-python/README.md) Â· [Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)
 
 ## Verification
 

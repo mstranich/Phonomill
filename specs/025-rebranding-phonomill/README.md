@@ -1,10 +1,10 @@
 ---
-status: complete
+status: archived
 created: 2026-12-28
 priority: high
 depends_on: []
 created_at: 2026-12-28T14:45:00Z
-updated_at: 2026-12-28T14:50:00Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Rebrand Earforge to Phonomill
@@ -26,4 +26,4 @@ Rename the project from **Earforge** to **Phonomill** to avoid naming collisions
 - Mapping the new Git remote and pushing commits (waiting for repository URL).
 - Adjusting the release pipeline and Scoop bucket repository URLs to match the new Git repository.
 
-[Design](../../docs/design/README.md) · [User guide](../../docs/user-guide/README.md)
+[Design](../../docs/design/README.md) Â· [User guide](../../docs/user-guide/README.md)

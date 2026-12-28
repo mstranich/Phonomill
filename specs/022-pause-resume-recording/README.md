@@ -1,12 +1,12 @@
 ---
-status: complete
+status: archived
 created: 2026-12-26
 priority: medium
 depends_on:
 - '002'
 - '007'
 created_at: 2026-12-26T16:12:47.000000Z
-updated_at: 2026-12-26T19:16:36.000000Z
+updated_at: 2026-12-28T15:46:00Z
 completed_at: 2026-12-26T19:16:36.000000Z
 ---
 
@@ -21,4 +21,4 @@ Live dictation sessions sometimes need brief interruptions (for example, confide
 - [x] **Resume** appends new audio cleanly to the end of the current recording (without recording intermediate silence), continues the elapsed clock from the accumulated duration, starts a new paragraph/segment in the transcript, and preserves prior manual edits.
 - [x] Support multiple Pause/Resume cycles within the same unsaved session; **Stop** finalizes the session so the concatenated audio and transcript save as a single recording, and unsaved progress remains protected against unexpected close or failure.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

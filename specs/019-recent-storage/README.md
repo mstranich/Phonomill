@@ -1,12 +1,12 @@
 ---
-status: complete
+status: archived
 created: 2026-12-19
 priority: medium
 depends_on:
 - '008'
 - '011'
 created_at: 2026-12-19T17:07:45.000000Z
-updated_at: 2026-12-25T20:22:30.000000Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Store recent files and projects on disk
@@ -19,4 +19,4 @@ Phonomill is primarily a desktop application. Persist the recent files/projects 
 - [x] Expose the index through the local server so both the desktop app and browser sessions share the same recent list.
 - [x] Handle moved, renamed, or missing media and project files gracefully without removing entries silently.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

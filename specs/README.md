@@ -28,6 +28,8 @@ Numbers indicate delivery order. Each spec lists its direct dependencies.
 - [022 · Pause and resume an unsaved live recording](022-pause-resume-recording/README.md)
 - [023 · Install Phonomill with Scoop as a prebuilt Windows app](023-scoop-distribution/README.md)
 - [024 · Add an OpenAI Realtime-compatible transcription endpoint](024-realtime-api/README.md)
-- [025 · Rebrand Phonomill to Phonomill](025-rebranding-phonomill/README.md)
+- [025 · Rebrand Earforge to Phonomill](025-rebranding-phonomill/README.md)
+- [026 · Restrict and secure permissive server actions in the WebUI](026-webui-security-hardening/README.md)
+- [027 · Implement Text-To-Speech with realtime streaming support](027-realtime-tts/README.md)
 
 Parallel research after 003 · [Additional context at audio boundaries](../docs/research/boundaries.md)

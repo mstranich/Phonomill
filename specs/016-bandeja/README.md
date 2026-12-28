@@ -1,12 +1,12 @@
 ---
-status: complete
+status: archived
 created: 2026-12-16
 priority: medium
 depends_on:
 - '008'
 - '015'
 created_at: 2026-12-16T15:40:55.381848400Z
-updated_at: 2026-12-24T04:18:00Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Control Phonomill from the system tray
@@ -21,4 +21,4 @@ Manage the single-process Phonomill app from the system tray without a console.
 - [x] Keep the internal desktop channel private so no WebUI is exposed on a random port; the WebUI and Whisper-compatible API share only the configured fixed-port HTTP listener.
 - [x] Expose an automatic startup toggle in Settings (user-space sign-in, no elevation) that launches Phonomill with `--tray`.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

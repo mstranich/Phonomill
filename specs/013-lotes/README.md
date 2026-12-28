@@ -1,12 +1,12 @@
 ---
-status: complete
+status: archived
 created: 2026-12-16
 priority: medium
 depends_on:
 - '009'
 - '011'
 created_at: 2026-12-16T15:40:55.228275300Z
-updated_at: 2026-12-21T18:38:06.000000Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Process batches with a recoverable queue
@@ -20,4 +20,4 @@ Run jobs without keeping a client open. Manage them in the Batch area.
 - [x] Write the project and SRT when a job finishes. Skip an existing output not created by Phonomill and offer to replace it. Open finished jobs in the Editor.
 - [x] Recover after restart using atomic local state updates. Invalidate checkpoints when the input file or settings change. Preserve the originals.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

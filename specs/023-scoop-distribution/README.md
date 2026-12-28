@@ -1,12 +1,12 @@
 ---
-status: complete
+status: archived
 created: 2026-12-26
 priority: medium
 depends_on:
 - '009'
 - '016'
 created_at: 2026-12-27T01:26:12Z
-updated_at: 2026-12-28T14:05:00Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Install Phonomill with Scoop as a prebuilt Windows app
@@ -61,4 +61,4 @@ The repository needs a remote with public releases before the final install test
 
 Code signing, an MSI or MSIX installer, WinGet, and macOS or Linux packages. Models are not bundled.
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)

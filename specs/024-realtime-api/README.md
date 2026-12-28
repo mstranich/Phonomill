@@ -1,5 +1,5 @@
 ---
-status: complete
+status: archived
 created: 2026-12-26
 priority: high
 depends_on:
@@ -7,7 +7,7 @@ depends_on:
 - '002'
 - '015'
 created_at: 2026-12-27T02:05:34Z
-updated_at: 2026-12-27T02:05:34Z
+updated_at: 2026-12-28T15:46:00Z
 ---
 
 # Add an OpenAI Realtime-compatible transcription endpoint
@@ -31,9 +31,9 @@ Let clients written for OpenAI Realtime transcription send live audio to Phonomi
 
 | Direction | Events |
 |---|---|
-| Client → server | `session.update`, `input_audio_buffer.append`, `input_audio_buffer.commit`, `input_audio_buffer.clear` |
-| Server → client | `session.created`, `session.updated`, `input_audio_buffer.speech_started`, `.speech_stopped`, `.committed`, `.cleared`, `error` |
-| Server → client | `conversation.item.input_audio_transcription.delta`, `.completed`, `.failed` |
+| Client â†’ server | `session.update`, `input_audio_buffer.append`, `input_audio_buffer.commit`, `input_audio_buffer.clear` |
+| Server â†’ client | `session.created`, `session.updated`, `input_audio_buffer.speech_started`, `.speech_stopped`, `.committed`, `.cleared`, `error` |
+| Server â†’ client | `conversation.item.input_audio_transcription.delta`, `.completed`, `.failed` |
 
 ~~~json
 {
@@ -80,4 +80,4 @@ Conversation sessions, model responses, speech synthesis, translation, WebRTC, e
 - [OpenAI Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription)
 - [vLLM speech to text](https://docs.vllm.ai/en/latest/serving/online_serving/speech_to_text/)
 
-[Design](../../docs/design/README.md) · [Research](../../docs/research/README.md)
+[Design](../../docs/design/README.md) Â· [Research](../../docs/research/README.md)
