@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import sys
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
@@ -10,14 +12,72 @@ from typing import Any
 import numpy as np
 
 
+def openvino_site_dirs() -> list[Path]:
+    """Locate optional OpenVINO site-packages directories for source and packaged installs."""
+    dirs: list[Path] = []
+    seen: set[str] = set()
+
+    def _add(path: Path) -> None:
+        if path.is_dir() and (path / "openvino").is_dir():
+            key = str(path).lower()
+            if key not in seen:
+                seen.add(key)
+                dirs.append(path)
+
+    # 1. Explicit override
+    override = os.environ.get("PHONOMILL_OPENVINO_DIR")
+    if override:
+        _add(Path(override))
+
+    # 2. Installed Scoop companion package: <scoop>/apps/phonomill-openvino/current
+    exe_dir = Path(sys.executable).parent
+    for candidate in (
+        exe_dir / "openvino",
+        exe_dir.parent.parent / "phonomill-openvino" / "current",
+    ):
+        _add(candidate)
+
+    return dirs
+
+
+def _configure_openvino_path() -> None:
+    for d in openvino_site_dirs():
+        s = str(d)
+        if s not in sys.path:
+            sys.path.append(s)
+
+
+def resolve_openvino_igpu_device(core: Any) -> str | None:
+    """Return the first integrated Intel GPU device exposed by OpenVINO, if any."""
+    candidates: list[str] = []
+    for d in core.available_devices:
+        if not d.startswith("GPU"):
+            continue
+        candidates.append(d)
+        try:
+            dev_type = str(core.get_property(d, "DEVICE_TYPE"))
+            if "INTEGRATED" in dev_type.upper():
+                return d
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            full_name = str(core.get_property(d, "FULL_DEVICE_NAME"))
+            if "intel" in full_name.lower() or "(igpu)" in full_name.lower():
+                return d
+        except Exception:  # noqa: BLE001
+            pass
+    return candidates[0] if candidates else None
+
+
 def openvino_available() -> bool:
-    """True when the optional `openvino` package is installed and exposes an Intel GPU."""
+    """True when the optional `openvino` package is installed and exposes an Intel iGPU."""
+    _configure_openvino_path()
     if importlib.util.find_spec("openvino") is None:
         return False
     try:
         import openvino as ov
 
-        return any(d.startswith("GPU") for d in ov.Core().available_devices)
+        return resolve_openvino_igpu_device(ov.Core()) is not None
     except Exception:  # noqa: BLE001
         return False
 
@@ -25,12 +85,14 @@ def openvino_available() -> bool:
 class OpenVinoSessionAdapter:
     """Minimal onnxruntime.InferenceSession-compatible wrapper backed by OpenVINO GPU."""
 
-    def __init__(self, onnx_path: Path, device: str = "GPU.0"):
+    def __init__(self, onnx_path: Path, device: str | None = None):
+        _configure_openvino_path()
         import openvino as ov
 
         core = ov.Core()
+        target = device or resolve_openvino_igpu_device(core) or "GPU.0"
         ov_model = core.read_model(str(onnx_path))
-        self._compiled = core.compile_model(ov_model, device)
+        self._compiled = core.compile_model(ov_model, target)
         self._input_names = [inp.get_any_name() for inp in self._compiled.inputs]
         self._output_names = [out.get_any_name() for out in self._compiled.outputs]
 
@@ -110,13 +172,16 @@ class CudaStrategy(DeviceStrategy):
 
 
 class OpenVinoIgpuStrategy(DeviceStrategy):
-    def __init__(self, device_id: str = "GPU.0"):
+    def __init__(self, device_id: str | None = None):
         self.name = "igpu"
         self.device_id = device_id
 
     def create_session(self, onnx_path: Path) -> Any:
         if not openvino_available():
-            raise RuntimeError("Intel iGPU via OpenVINO is not available in this environment.")
+            raise RuntimeError(
+                "Intel iGPU via OpenVINO is not available in this environment. "
+                "Install `phonomill-openvino` (Scoop) or `openvino` (source)."
+            )
         return OpenVinoSessionAdapter(onnx_path, self.device_id)
 
 

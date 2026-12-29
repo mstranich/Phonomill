@@ -54,7 +54,7 @@ def main() -> None:
     manifest = {
         "version": "12.9",
         "description": "Pinned NVIDIA CUDA 12 libraries for Phonomill GPU acceleration",
-        "homepage": "https://github.com/phonomill/phonomill",
+        "homepage": "https://github.com/mstranich/Phonomill",
         "license": {
             "identifier": "Proprietary",
             "url": "https://docs.nvidia.com/cuda/eula/index.html",

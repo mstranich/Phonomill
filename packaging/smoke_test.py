@@ -29,7 +29,7 @@ def run_smoke(exe: Path, models_dir: Path | None = None, port: int = 18333) -> N
         check=True,
     )
     cli_ms = (time.perf_counter() - t0) * 1000
-    assert "q4" in cli.stdout and "large-q4" in cli.stdout, cli.stdout
+    assert "q4" in cli.stdout and "large-q4" in cli.stdout and "supertonic-3" in cli.stdout, cli.stdout
     print(f"[OK] CLI `models list` ({cli_ms:.0f} ms)")
 
     # 2. Server `--no-open` + HTTP endpoints
@@ -61,10 +61,10 @@ def run_smoke(exe: Path, models_dir: Path | None = None, port: int = 18333) -> N
         print(f"[OK] Server started ({srv_ms:.0f} ms)")
 
         # Verify Angular browser build, desktop build, and legacy WebUI are served
-        for path in ("/", "/desktop/", "/legacy/", "/api/models", "/api/settings"):
+        for path in ("/", "/desktop/", "/legacy/", "/api/models", "/api/settings", "/api/tts/status"):
             r = httpx.get(f"{base}{path}", timeout=5.0)
             assert r.status_code == 200, f"{path} returned {r.status_code}"
-        print("[OK] Served /, /desktop/, /legacy/, /api/models, /api/settings")
+        print("[OK] Served /, /desktop/, /legacy/, /api/models, /api/settings, /api/tts/status")
 
         # 3. If q4 model is installed, verify spawned worker loads & runs CPU inference
         inv = httpx.get(f"{base}/api/models", timeout=5.0).json()

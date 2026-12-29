@@ -1,5 +1,5 @@
 ---
-status: complete
+status: archived
 created: 2026-12-28
 priority: high
 tags:
@@ -11,7 +11,7 @@ depends_on:
 - '008'
 - '015'
 created_at: 2026-12-28T15:46:00Z
-updated_at: 2026-12-28T16:11:30Z
+updated_at: 2026-12-29T16:20:00Z
 ---
 
 # Restrict and secure permissive server actions in the WebUI
@@ -61,6 +61,6 @@ Enforce a 3-tier trust model (`desktop`, `localhost`, `remote`) in the backend a
 - [x] Enforce `403 Forbidden` guards on all privileged endpoints in `phonomill/app.py` and expose session capabilities.
 - [x] Update Angular services and views (`api`, `online`, `batch`, `watch-folders`, `settings`, `status-bar`) to adapt to session capabilities and keep browser-local preferences strictly client-side.
 - [x] Add automated backend tests for all 3 scopes and verify Angular `browser` and `desktop` builds.
-- [ ] Update documentation to reflect the 3-tier WebUI security model.
+- [x] Update documentation to reflect the 3-tier WebUI security model.
 
 [Design](../../docs/design/README.md) · [User guide](../../docs/user-guide/README.md)

@@ -3,11 +3,11 @@ name: Documentation
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths:
       - docs/**
       - docs-site/**
       - zensical.toml
+      - bucket/phonomill.json
       - .github/workflows/docs.yml
   workflow_dispatch:
     inputs:

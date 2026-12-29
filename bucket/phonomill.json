@@ -1,13 +1,15 @@
 {
   "version": "0.1.1",
-  "description": "Local speech transcription, diarization, subtitles, and translation app",
+  "description": "Local speech transcription, realtime TTS, voice cloning, diarization, subtitles, and translation app",
   "homepage": "https://github.com/mstranich/Phonomill",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "depends": [
     "main/ffmpeg"
   ],
   "suggest": {
-    "NVIDIA GPU acceleration": "phonomill-cuda"
+    "NVIDIA GPU acceleration (CUDA 12)": "phonomill/phonomill-cuda",
+    "Intel iGPU TTS acceleration (OpenVINO)": "phonomill/phonomill-openvino",
+    "YouTube online sources": "main/yt-dlp"
   },
   "architecture": {
     "64bit": {
@@ -27,7 +29,18 @@
   "notes": [
     "Models are stored in %LOCALAPPDATA%\\Phonomill\\models (override with PHONOMILL_MODELS_DIR).",
     "User data (models, settings, projects, recent files) survives update and uninstall.",
-    "For NVIDIA GPU acceleration, also run: scoop install phonomill-cuda"
+    "For NVIDIA GPU acceleration (STT and TTS), run: scoop install phonomill-cuda",
+    "For optional Intel iGPU TTS acceleration (Supertonic 3), run: scoop install phonomill-openvino"
+  ],
+  "post_install": [
+    "$cuda = appdir phonomill-cuda",
+    "if ($cuda) {",
+    "    $src = Join-Path $cuda 'current\\onnxruntime\\capi\\onnxruntime_providers_cuda.dll'",
+    "    $capi = Join-Path $dir '_internal\\onnxruntime\\capi'",
+    "    if ((Test-Path $src) -and (Test-Path $capi)) {",
+    "        Copy-Item -Force $src (Join-Path $capi 'onnxruntime_providers_cuda.dll')",
+    "    }",
+    "}"
   ],
   "checkver": {
     "github": "https://github.com/mstranich/Phonomill"

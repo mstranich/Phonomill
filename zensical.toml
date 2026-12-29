@@ -17,6 +17,7 @@ nav = [
   { "Overview" = "README.md" },
   { "Getting started" = "getting-started.md" },
   { "Desktop app and Editor" = "desktop-and-editor.md" },
+  { "Text-To-Speech and Voices" = "tts-and-voices.md" },
   { "Batch and Watch folders" = "batch-and-folders.md" },
   { "API and Streaming" = "api-and-streaming.md" },
   { "Models and Settings" = "models-and-settings.md" },

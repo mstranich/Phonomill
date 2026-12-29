@@ -47,6 +47,7 @@ hiddenimports = [
     "PIL._tkinter_finder",
 ]
 hiddenimports += collect_submodules("webview")
+hiddenimports += collect_submodules("packaging")
 
 excludes = [
     "nvidia",
@@ -56,6 +57,8 @@ excludes = [
     "nvidia.cufft",
     "nvidia.curand",
     "nvidia.cuda_nvrtc",
+    "openvino",
+    "openvino_telemetry",
     "pytest",
     "playwright",
     "openai",

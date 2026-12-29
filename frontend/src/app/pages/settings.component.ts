@@ -10,6 +10,7 @@ import { OnlineClientService } from '../services/online-client.service';
 import { PackageClient } from '../services/package-client.service';
 import { LiveRecordingStore } from '../services/live-recording-store.service';
 import { MediaSessionService, RangeSelectionMode } from '../services/media-session.service';
+import { TtsClientService } from '../services/tts-client.service';
 import { decodeAudio } from '../utils/decode';
 
 const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
@@ -179,6 +180,9 @@ const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
             <option value="cpu">CPU</option>
             @if (canUseGpu()) {
               <option value="cuda">GPU</option>
+            }
+            @if (tts.status()?.openvinoAvailable) {
+              <option value="igpu">iGPU (OpenVINO)</option>
             }
           </select>
         </div>
@@ -481,6 +485,7 @@ export class SettingsComponent implements OnInit {
   protected readonly packages = inject(PackageClient);
   protected readonly store = inject(LiveRecordingStore);
   protected readonly session = inject(MediaSessionService);
+  protected readonly tts = inject(TtsClientService);
   private readonly http = inject(HttpClient);
 
   protected youtubeEnabled = false;
@@ -596,14 +601,33 @@ export class SettingsComponent implements OnInit {
         () => null,
       ),
       this.online.refreshStatus(),
+      this.tts.refresh(),
     ]);
     const rawSettings = saved?.settings as
-      | { youtubeEnabled?: boolean; ytDlpPath?: string; onlineDownloadsDir?: string }
+      | {
+          youtubeEnabled?: boolean;
+          ytDlpPath?: string;
+          onlineDownloadsDir?: string;
+          ttsDevice?: string;
+          ttsThreads?: number;
+          ttsIdleSeconds?: number;
+        }
       | undefined;
     if (rawSettings) {
       this.youtubeEnabled = Boolean(rawSettings.youtubeEnabled);
       this.ytDlpPath = String(rawSettings.ytDlpPath ?? '');
       this.onlineDownloadsDir = String(rawSettings.onlineDownloadsDir ?? '');
+      if (rawSettings.ttsDevice) this.draftTtsDevice = String(rawSettings.ttsDevice);
+      if (rawSettings.ttsThreads != null) this.draftTtsThreads = Number(rawSettings.ttsThreads) || 4;
+      if (rawSettings.ttsIdleSeconds != null) {
+        this.draftTtsIdleSeconds = Number(rawSettings.ttsIdleSeconds) || 0;
+        if (this.draftTtsIdleSeconds === 600 || this.draftTtsIdleSeconds === 1 || this.draftTtsIdleSeconds === 0) {
+          this.draftTtsIdleMode = String(this.draftTtsIdleSeconds);
+        } else {
+          this.draftTtsIdleMode = 'custom';
+          this.draftTtsIdleMinutes = Math.max(1, Math.min(1440, Math.round(this.draftTtsIdleSeconds / 60)));
+        }
+      }
     }
     if (autostartRes) {
       this.autostartSupported.set(Boolean(autostartRes.supported));

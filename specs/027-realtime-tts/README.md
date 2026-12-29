@@ -1,5 +1,5 @@
 ---
-status: complete
+status: archived
 created: 2026-12-28
 priority: high
 tags:
@@ -11,7 +11,7 @@ depends_on:
 - '009'
 - '024'
 created_at: 2026-12-28T15:46:00Z
-updated_at: 2026-12-29T15:30:00Z
+updated_at: 2026-12-29T16:20:00Z
 ---
 
 # Implement Text-To-Speech with realtime streaming support

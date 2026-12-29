@@ -8,6 +8,7 @@ import sys
 import threading
 import webbrowser
 
+from phonomill import __version__
 from phonomill.catalog import FILES, install, inventory
 from phonomill.settings import SettingsStore
 
@@ -34,6 +35,7 @@ def main():
     multiprocessing.freeze_support()
     _ensure_stdio()
     parser = argparse.ArgumentParser(description="Phonomill")
+    parser.add_argument("-V", "--version", action="version", version=f"Phonomill {__version__}")
     parser.add_argument("-p", "--port", type=int, help="Port for --webui / --no-open mode")
     parser.add_argument(
         "--webui", action="store_true", help="Open the browser instead of the desktop app"

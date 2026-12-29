@@ -9,6 +9,7 @@ import pytest
 
 import serve
 from phonomill import autostart, catalog, engine
+from phonomill.tts import strategy as tts_strategy
 
 
 def test_catalog_source_mode_uses_repo_models(monkeypatch):
@@ -110,3 +111,39 @@ def test_ensure_stdio_handles_none(monkeypatch):
             sys.stdout.close()
         if sys.stderr is not None:
             sys.stderr.close()
+
+
+def test_openvino_site_dirs_discovers_override_and_scoop_sibling(monkeypatch, tmp_path):
+    override = tmp_path / "override_ov"
+    (override / "openvino").mkdir(parents=True)
+
+    apps = tmp_path / "scoop" / "apps"
+    phonomill_cur = apps / "phonomill" / "current"
+    ov_cur = apps / "phonomill-openvino" / "current"
+    phonomill_cur.mkdir(parents=True)
+    (ov_cur / "openvino").mkdir(parents=True)
+
+    monkeypatch.setenv("PHONOMILL_OPENVINO_DIR", str(override))
+    monkeypatch.setattr(sys, "executable", str(phonomill_cur / "phonomill.exe"))
+
+    found = tts_strategy.openvino_site_dirs()
+    assert override in found
+    assert ov_cur in found
+
+
+def test_resolve_openvino_igpu_device_prefers_integrated_gpu():
+    class _FakeCore:
+        available_devices = ["CPU", "GPU.0", "GPU.1"]
+
+        def get_property(self, dev, prop):
+            if dev == "GPU.0" and prop == "DEVICE_TYPE":
+                return "Type.DISCRETE"
+            if dev == "GPU.0" and prop == "FULL_DEVICE_NAME":
+                return "NVIDIA GeForce RTX 3080 Ti (dGPU)"
+            if dev == "GPU.1" and prop == "DEVICE_TYPE":
+                return "Type.INTEGRATED"
+            if dev == "GPU.1" and prop == "FULL_DEVICE_NAME":
+                return "Intel(R) UHD Graphics 770 (iGPU)"
+            return ""
+
+    assert tts_strategy.resolve_openvino_igpu_device(_FakeCore()) == "GPU.1"
