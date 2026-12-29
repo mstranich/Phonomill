@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local speech transcription, realtime TTS, voice cloning, diarization, subtitles, and translation app",
   "homepage": "https://github.com/mstranich/Phonomill",
   "license": "Apache-2.0",
@@ -13,8 +13,8 @@
   },
   "architecture": {
     "64bit": {
-      "url": "https://github.com/mstranich/Phonomill/releases/download/v0.2.0/phonomill-0.2.0-windows-x64.zip",
-      "hash": "8f74c36b1d2804b32d00dd89bc713ae3eed1052b60f715178beacb9687d285dd"
+      "url": "https://github.com/mstranich/Phonomill/releases/download/v0.2.1/phonomill-0.2.1-windows-x64.zip",
+      "hash": "5d218917ef05dca436475c562618caa3578df0e375729a722618f9de2d03106d"
     }
   },
   "bin": [
