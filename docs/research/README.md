@@ -10,6 +10,8 @@ CPU tests ran on December 15, 2026 on Windows with a Core i9-13900K, Node 26.5.0
 
 [Desktop host evaluation on Windows](desktop.md) · Card 008
 
+[Local Text-to-Speech (TTS) realtime spike](tts.md) · Card 027
+
 ## Findings
 
 | Decision | Evidence |

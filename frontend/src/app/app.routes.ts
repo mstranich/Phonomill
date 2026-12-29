@@ -3,14 +3,17 @@ import { ApiComponent } from './pages/api.component';
 import { BatchComponent } from './pages/batch.component';
 import { EditorComponent } from './pages/editor.component';
 import { HomeComponent } from './pages/home.component';
+import { ModelsComponent } from './pages/models.component';
 import { OnlineComponent } from './pages/online.component';
 import { SettingsComponent } from './pages/settings.component';
+import { TtsGenComponent } from './pages/tts-gen.component';
 import { WatchFoldersComponent } from './pages/watch-folders.component';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'home' },
   { path: 'home', component: HomeComponent },
   { path: 'editor', component: EditorComponent },
+  { path: 'tts', component: TtsGenComponent },
   { path: 'online', component: OnlineComponent },
   {
     path: 'batch',
@@ -30,5 +33,6 @@ export const routes: Routes = [
   },
   { path: 'api', component: ApiComponent },
   { path: 'settings', component: SettingsComponent },
+  { path: 'settings/models', component: ModelsComponent },
   { path: '**', redirectTo: 'home' },
 ];

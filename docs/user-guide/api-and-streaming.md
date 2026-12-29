@@ -58,8 +58,33 @@ Connect to `ws://127.0.0.1:8001/v1/realtime?intent=transcription` using the Open
 - **Client events**: `session.update`, `input_audio_buffer.append`, `input_audio_buffer.commit`, `input_audio_buffer.clear`.
 - **Server events**: `session.created`, `session.updated`, `input_audio_buffer.speech_started`, `input_audio_buffer.speech_stopped`, `input_audio_buffer.committed`, `input_audio_buffer.cleared`, `conversation.item.input_audio_transcription.delta`, `.completed`, `.failed`, and `error`.
 - **Audio**: base64 mono PCM16 little-endian at `24000` Hz (default) or `16000` Hz.
-- **Turn detection**: `server_vad` (default, fixed thresholds) or `null` (manual commit).
+- **Turn detection**: `server_vad` (default; `silence_duration_ms` configurable `150`–`5000` ms, default `990` ms via `session.update`) or `null` (manual commit).
 
 ~~~powershell
 uv run --locked python examples/realtime_mic.py --url ws://127.0.0.1:8001/v1 --model whisper-1
 ~~~
+
+## OpenAI-compatible Text-To-Speech (`POST /v1/audio/speech`)
+
+Phonomill exposes local ONNX Text-To-Speech synthesis compatible with the OpenAI Speech API, plus voice and model discovery:
+
+- `POST /v1/audio/speech` — synthesize text to `pcm`, `wav`, `mp3`, or `opus` (supports `stream_format: "audio"` or `"sse"`).
+- `GET /v1/audio/voices` — list available built-in and registered voices.
+- `GET /v1/models` — list installed STT (`kind: "stt"`) and TTS (`kind: "tts"`) models and aliases.
+
+### Supported parameters
+
+| Field | Values |
+|---|---|
+| `input` | Non-empty pronounceable text (up to `4096` characters). Markdown and emojis are stripped automatically. |
+| `model` | `supertonic-3` (44.1 kHz, fast CPU realtime), `libra-tts` (24 kHz, high quality), `audio8-int4` (44.1 kHz, zero-shot voice cloning), or OpenAI aliases `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`. |
+| `voice` | Model voice name (e.g. `F1`–`F5`/`M1`–`M5` for `supertonic-3`, `sofia`/`jon`/`nina` for `libra-tts`, or registered voice name for `audio8-int4`). OpenAI aliases map to the configured default. |
+| `language` | Valid ISO code for the selected model, or `auto` for per-clause EN/ES detection. |
+| `speed` | Number in `0.5`–`2.0` (default `1.0`). |
+| `response_format` | `mp3` (default), `wav`, `pcm`, or `opus`. Streaming `pcm` returns `Content-Type: audio/pcm; rate=<sr>; channels=1` plus `X-Audio-Sample-Rate`, `X-Audio-Channels`, and `X-Audio-Format`. |
+| `stream_format` | `audio` (default) or `sse`. |
+
+## Realtime TTS WebSockets
+
+- **Deepgram Aura compatible (`WS /v1/speak`)**: connect with `?model=supertonic-3&voice=F1&language=es&speed=1.0`. Receives `Metadata` on connect, accepts `Speak` (with optional per-message `language`), `Flush`, `Clear`, and `Close` JSON messages, and emits `Utterance`, raw binary PCM16 little-endian frames, `UtteranceEnd`, `Flushed`, and `Cleared`.
+- **ElevenLabs `stream-input` compatible (`WS /v1/text-to-speech/{voice_id}/stream-input`)**: connect with `?model_id=supertonic-3&language_code=es&speed=1.0`. Accepts JSON `{"text": "...", "flush": false}`, `{"cancel": true}`, and `{"text": ""}` (end-of-stream). Returns JSON chunks with base64 PCM16 `audio`, `sampleRate`, `utteranceId`, `text`, `language`, `samples`, `durationMs`, `utteranceFinal`, and `isFinal`.

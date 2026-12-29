@@ -21,7 +21,7 @@ import { PackageClient } from '../services/package-client.service';
     <dialog #dlg aria-labelledby="dt" (cancel)="onCancel($event)" (click)="onBackdropClick($event)">
       @if (engine.dialogOpen()) {
         <div class="dbody" cdkTrapFocus>
-          <h1 id="dt" style="font-size: 20px">Speech model</h1>
+          <h1 id="dt" style="font-size: 20px">Transcription model</h1>
 
           @if (engine.error()) {
             <div class="card pad alert" role="alert">
@@ -165,7 +165,6 @@ import { PackageClient } from '../services/package-client.service';
               Use the CPU
             </button>
           } @else {
-            <button type="button" class="btn" (click)="close()">Cancel</button>
             <button
               type="button"
               class="btn"
@@ -174,13 +173,15 @@ import { PackageClient } from '../services/package-client.service';
             >
               Unload
             </button>
+            <span class="fill"></span>
+            <button type="button" class="btn" (click)="close()">Cancel</button>
             <button
               type="button"
               class="btn primary"
               [disabled]="engine.busy()"
               (click)="applyAndLoad()"
             >
-              {{ engine.busy() ? 'Loading…' : 'Apply and load' }}
+              {{ engine.busy() ? 'Loading…' : 'Apply & Load' }}
             </button>
           }
         </div>

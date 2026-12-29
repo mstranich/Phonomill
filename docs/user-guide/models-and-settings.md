@@ -1,6 +1,6 @@
 # Models and Settings
 
-Use **Settings** to manage installed speech models, choose CPU or NVIDIA CUDA GPU execution, and control worker memory.
+Use **Settings** and **Settings → Models** (`/settings/models`) to manage installed Transcription (STT) and Speech (TTS) models, choose CPU or NVIDIA CUDA GPU execution independently in **Speech-To-Text Processing** and **Text-To-Speech Processing**, benchmark models on your hardware, and control worker memory.
 
 ![Phonomill Settings view](assets/screenshots/settings.png)
 
@@ -23,6 +23,9 @@ Use **Settings** to manage installed speech models, choose CPU or NVIDIA CUDA GP
 | Cohere Transcribe 2B (`large-q4`) | ~2.55 GB |
 | Speaker embedding (`voice`) | ~27 MB |
 | Translation runtime (`rt`) + one language pair | ~5–55 MB |
+| Supertonic 3 (`supertonic-3`, TTS) | ~383 MB |
+| Libra-TTS 0.3B (`libra-tts`, TTS) | ~1.63 GB |
+| Audio8 0.6B INT4 (`audio8-int4`, TTS) | ~968 MB |
 
 ## Model inventory via CLI
 

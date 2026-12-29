@@ -12,6 +12,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { EngineClient } from '../services/engine-client.service';
+import { TtsClientService } from '../services/tts-client.service';
 
 export interface ServiceStatus {
   running: boolean;
@@ -242,6 +243,173 @@ type BusyAction = 'api' | 'lan' | 'internet' | 'port' | null;
       </section>
       }
 
+      <section class="card" style="margin-top: 16px">
+        <div class="pad row" style="justify-content: space-between; align-items: center">
+          <div>
+            <h2>Registered Voices (Audio8)</h2>
+            <small class="meta">
+              Save cloned voices by name so API clients and Text-To-Speech Generator can reuse them.
+            </small>
+          </div>
+          @if (engine.capabilities().canControlEngine) {
+            <button type="button" class="btn primary" (click)="openCloneDialog()">
+              + Register voice…
+            </button>
+          }
+        </div>
+
+        @if (clonedVoices().length === 0) {
+          <div class="field">
+            <small class="meta">No cloned voices registered yet.</small>
+          </div>
+        } @else {
+          @for (v of clonedVoices(); track v.id) {
+            <div class="field">
+              <div>
+                <b>{{ v.name }}</b>
+                <small class="meta">API voice_id: <code>{{ v.id }}</code></small>
+              </div>
+              @if (engine.capabilities().canControlEngine) {
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="cloneBusy()"
+                  (click)="deleteClonedVoice(v.id)"
+                >
+                  Remove
+                </button>
+              }
+            </div>
+          }
+        }
+      </section>
+
+      <dialog
+        #cloneDlg
+        aria-labelledby="clone-dlg-title"
+        (cancel)="onCloneCancel($event)"
+        (click)="onCloneBackdrop($event)"
+      >
+        @if (cloneOpen()) {
+          <div class="dbody" cdkTrapFocus>
+            <h2 id="clone-dlg-title">Register voice (Audio8)</h2>
+            <small>
+              Reference audio must be 0.5–30 s (recommended 3–15 s). Raw audio is discarded after
+              encoding.
+            </small>
+
+            <div class="stack">
+              <b>Reference audio (.wav)</b>
+              <div class="row" style="gap: 10px">
+                <label class="btn">
+                  Choose file…
+                  <input type="file" accept="audio/wav,.wav" hidden (change)="onCloneFileSelected($event)" />
+                </label>
+                @if (cloneFileName()) {
+                  <small class="meta">{{ cloneFileName() }} ({{ cloneDuration().toFixed(2) }} s)</small>
+                } @else {
+                  <small class="meta">No file chosen</small>
+                }
+              </div>
+            </div>
+
+            @if (clonePreviewUrl()) {
+              <audio controls [src]="clonePreviewUrl()" style="width: 100%; height: 36px"></audio>
+            }
+
+            @if (cloneDuration() > 30) {
+              <div class="pad" style="background: var(--tape-soft); border-radius: 8px">
+                <small>
+                  Reference clips are limited to 30 s. Selected window:
+                  {{ cloneStart().toFixed(1) }} s – {{ cloneEnd().toFixed(1) }} s.
+                </small>
+                <div class="row" style="gap: 10px; margin-top: 8px">
+                  <label class="stack">
+                    <small>Start (s)</small>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      [max]="cloneDuration() - 0.5"
+                      [(ngModel)]="cloneStartVal"
+                      (ngModelChange)="syncTrim()"
+                      style="width: 96px"
+                    />
+                  </label>
+                  <label class="stack">
+                    <small>End (s)</small>
+                    <input
+                      type="number"
+                      step="0.5"
+                      [min]="cloneStartVal + 0.5"
+                      [max]="Math.min(cloneDuration(), cloneStartVal + 30)"
+                      [(ngModel)]="cloneEndVal"
+                      (ngModelChange)="syncTrim()"
+                      style="width: 96px"
+                    />
+                  </label>
+                </div>
+              </div>
+            }
+
+            <div class="stack">
+              <div class="row" style="justify-content: space-between">
+                <div>
+                  <b>Reference transcript</b>
+                  <small class="block">Exact words spoken in the selected reference clip.</small>
+                </div>
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="!cloneFileName() || cloneTranscribing() || cloneBusy()"
+                  (click)="transcribeCloneAudio()"
+                >
+                  {{ cloneTranscribing() ? 'Transcribing…' : 'Transcribe' }}
+                </button>
+              </div>
+              <textarea
+                rows="3"
+                [(ngModel)]="cloneTranscript"
+                name="cloneTranscript"
+                placeholder="Click Transcribe or type the spoken words…"
+                style="width: 100%; resize: vertical"
+              ></textarea>
+            </div>
+
+            <label class="stack">
+              <b>Voice name</b>
+              <small>1–64 characters. Used as <code>voice</code> in API requests.</small>
+              <input
+                type="text"
+                [(ngModel)]="cloneName"
+                placeholder="narrator"
+                name="cloneName"
+                style="width: 100%"
+              />
+            </label>
+
+            @if (cloneError()) {
+              <small class="err" role="alert">{{ cloneError() }}</small>
+            }
+
+            <div class="dfoot">
+              <span class="fill"></span>
+              <button type="button" class="btn" [disabled]="cloneBusy()" (click)="closeCloneDialog()">
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn primary"
+                [disabled]="cloneBusy() || !canRegisterClone()"
+                (click)="submitClone()"
+              >
+                {{ cloneBusy() ? 'Encoding…' : 'Register voice' }}
+              </button>
+            </div>
+          </div>
+        }
+      </dialog>
+
       <dialog
         #internetDlg
         aria-labelledby="internet-dlg-title"
@@ -273,6 +441,11 @@ type BusyAction = 'api' | 'lan' | 'internet' | 'port' | null;
     .block {
       display: block;
       margin-top: 4px;
+    }
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
     .tray-note {
       border-top: 1px solid var(--rule, #d9dce1);
@@ -347,10 +520,31 @@ type BusyAction = 'api' | 'lan' | 'internet' | 'port' | null;
 })
 export class ApiComponent implements OnInit {
   @ViewChild('internetDlg') private readonly internetDlg?: ElementRef<HTMLDialogElement>;
+  @ViewChild('cloneDlg') private readonly cloneDlg?: ElementRef<HTMLDialogElement>;
 
   private readonly http = inject(HttpClient);
   protected readonly engine = inject(EngineClient);
+  protected readonly tts = inject(TtsClientService);
+  protected readonly Math = Math;
   private readonly headers = new HttpHeaders({ 'X-Phonomill': '1' });
+
+  protected readonly clonedVoices = computed(() =>
+    (this.tts.status()?.voices ?? []).filter((v) => v.cloned),
+  );
+  protected readonly cloneOpen = signal(false);
+  protected readonly cloneFileName = signal('');
+  protected readonly clonePreviewUrl = signal<string | null>(null);
+  protected readonly cloneDuration = signal(0);
+  protected readonly cloneStart = signal(0);
+  protected readonly cloneEnd = signal(0);
+  protected cloneStartVal = 0;
+  protected cloneEndVal = 0;
+  protected cloneTranscript = '';
+  protected cloneName = '';
+  protected readonly cloneError = signal<string | null>(null);
+  protected readonly cloneBusy = signal(false);
+  protected readonly cloneTranscribing = signal(false);
+  private cloneFile: File | null = null;
 
   protected readonly status = signal<ServiceStatus | null>(null);
   protected readonly loading = signal(true);
@@ -376,7 +570,130 @@ export class ApiComponent implements OnInit {
   );
 
   async ngOnInit(): Promise<void> {
-    await this.refresh();
+    await Promise.all([this.refresh(), this.tts.refresh()]);
+  }
+
+  protected openCloneDialog(): void {
+    this.cloneError.set(null);
+    this.cloneOpen.set(true);
+    const dlg = this.cloneDlg?.nativeElement;
+    if (dlg && !dlg.open) dlg.showModal();
+  }
+
+  protected closeCloneDialog(): void {
+    const dlg = this.cloneDlg?.nativeElement;
+    if (dlg?.open) dlg.close();
+    this.cloneOpen.set(false);
+  }
+
+  protected onCloneCancel(ev: Event): void {
+    ev.preventDefault();
+    if (!this.cloneBusy()) this.closeCloneDialog();
+  }
+
+  protected onCloneBackdrop(ev: MouseEvent): void {
+    if (ev.target === this.cloneDlg?.nativeElement && !this.cloneBusy()) {
+      this.closeCloneDialog();
+    }
+  }
+
+  protected async onCloneFileSelected(ev: Event): Promise<void> {
+    this.cloneError.set(null);
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const prev = this.clonePreviewUrl();
+    if (prev) URL.revokeObjectURL(prev);
+    this.cloneFile = file;
+    this.cloneFileName.set(file.name);
+    const url = URL.createObjectURL(file);
+    this.clonePreviewUrl.set(url);
+    try {
+      const dur = await new Promise<number>((resolve, reject) => {
+        const a = new Audio(url);
+        a.addEventListener('loadedmetadata', () => resolve(a.duration || 0));
+        a.addEventListener('error', () => reject(new Error('Could not read audio duration.')));
+      });
+      this.cloneDuration.set(dur);
+      this.cloneStartVal = 0;
+      this.cloneEndVal = Math.min(dur, 15);
+      this.syncTrim();
+      if (dur < 0.5) {
+        this.cloneError.set('Reference audio must be at least 0.5 s (recommended 3–15 s).');
+      }
+    } catch (err: unknown) {
+      this.cloneError.set(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  protected syncTrim(): void {
+    const maxEnd = Math.min(this.cloneDuration(), this.cloneStartVal + 30);
+    this.cloneEndVal = Math.max(this.cloneStartVal + 0.5, Math.min(this.cloneEndVal, maxEnd));
+    this.cloneStart.set(this.cloneStartVal);
+    this.cloneEnd.set(this.cloneEndVal);
+  }
+
+  protected canRegisterClone(): boolean {
+    return (
+      !!this.cloneFile &&
+      this.cloneDuration() >= 0.5 &&
+      this.cloneName.trim().length > 0 &&
+      this.cloneTranscript.trim().length > 0
+    );
+  }
+
+  protected async transcribeCloneAudio(): Promise<void> {
+    if (!this.cloneFile) return;
+    this.cloneError.set(null);
+    this.cloneTranscribing.set(true);
+    try {
+      const form = new FormData();
+      form.append('file', this.cloneFile, this.cloneFile.name);
+      form.append('model', this.activeModelKey());
+      const res = await firstValueFrom(
+        this.http.post<{ text?: string }>('/v1/audio/transcriptions', form, {
+          headers: this.headers,
+        }),
+      );
+      if (res?.text) {
+        this.cloneTranscript = res.text.trim();
+      }
+    } catch (err: unknown) {
+      this.cloneError.set(this.formatError(err, 'Could not transcribe reference audio.'));
+    } finally {
+      this.cloneTranscribing.set(false);
+    }
+  }
+
+  protected async submitClone(): Promise<void> {
+    if (!this.cloneFile) return;
+    this.cloneError.set(null);
+    this.cloneBusy.set(true);
+    try {
+      const form = new FormData();
+      form.append('audio', this.cloneFile);
+      form.append('name', this.cloneName.trim());
+      form.append('transcript', this.cloneTranscript.trim());
+      form.append('start_s', String(this.cloneStart()));
+      form.append('end_s', String(this.cloneEnd()));
+      await this.tts.registerVoice(form);
+      this.cloneName = '';
+      this.cloneTranscript = '';
+      this.closeCloneDialog();
+    } catch (err: unknown) {
+      this.cloneError.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.cloneBusy.set(false);
+    }
+  }
+
+  protected async deleteClonedVoice(id: string): Promise<void> {
+    this.cloneBusy.set(true);
+    try {
+      await this.tts.deleteVoice(id);
+    } finally {
+      this.cloneBusy.set(false);
+    }
   }
 
   protected portDirty(): boolean {

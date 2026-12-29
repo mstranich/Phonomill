@@ -290,6 +290,7 @@ code {
 /* controls */
 .btn,
 select,
+textarea,
 input[type='text'],
 input[type='number'],
 input[type='search'] {
@@ -467,7 +468,7 @@ input[type='range'] {
   height: 30px;
   background:
     linear-gradient(#9a9ca0, #9a9ca0) 11px 50% / 1.5px 28px no-repeat,
-    linear-gradient(#9a9ca0, #9a9ca0) 50% 50% / 1.5px 28px no-repeat,
+    linear-gradient(#9a9ca0, #9a9ca0) calc(11px + (100% - 22px) * var(--slider-mark, 0.5)) 50% / 1.5px 28px no-repeat,
     linear-gradient(#9a9ca0, #9a9ca0) calc(100% - 11px) 50% / 1.5px 28px no-repeat;
   cursor: pointer;
 }

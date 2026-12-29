@@ -78,6 +78,11 @@ def models_dir() -> Path:
     return assets_root() / "models"
 
 
+def tts_voices_dir() -> Path:
+    """Writable directory for registered cloned TTS voice profiles."""
+    return MODELS / "tts_voices"
+
+
 ROOT = assets_root()
 MODELS = models_dir()
 REGISTRY = json.loads((ROOT / "assets/translations.json").read_text(encoding="utf-8"))
@@ -85,6 +90,126 @@ FILES = {}
 IDENTITY = {}
 LOCK = threading.Lock()
 SPEECH = ("q4", "large-q4")
+TTS_MODELS = ("supertonic-3", "libra-tts", "audio8-int4")
+
+_SUPERTONIC_BASE = "https://huggingface.co/Supertone/supertonic-3/resolve/main/"
+_SUPERTONIC_FILES = {
+    "onnx/duration_predictor.onnx": 3700147,
+    "onnx/text_encoder.onnx": 36416150,
+    "onnx/tts.json": 8253,
+    "onnx/unicode_indexer.json": 277676,
+    "onnx/vector_estimator.onnx": 256534781,
+    "onnx/vocoder.onnx": 101424195,
+    "voice_styles/F1.json": 292046,
+    "voice_styles/F2.json": 292423,
+    "voice_styles/F3.json": 290794,
+    "voice_styles/F4.json": 291808,
+    "voice_styles/F5.json": 291479,
+    "voice_styles/M1.json": 291748,
+    "voice_styles/M2.json": 292055,
+    "voice_styles/M3.json": 290198,
+    "voice_styles/M4.json": 291522,
+    "voice_styles/M5.json": 291469,
+}
+
+_LIBRA_BASE = "https://huggingface.co/Ekam/Libra-TTS/resolve/main/"
+_LIBRA_FILES = {
+    "config.json": 5117,
+    "tokenizer.json": 11424108,
+    "onnx/decoder.onnx": 456334536,
+    "onnx/predictor.onnx": 175268473,
+    "onnx/talker.onnx": 1110407765,
+}
+
+_AUDIO8_BASE = "https://huggingface.co/Edge0/Audio8-TTS-Preview-0.6B-ONNX-INT4/resolve/main/"
+_AUDIO8_FILES = {
+    "codec_decoder_fp16.onnx": 594319,
+    "codec_decoder_fp16.onnx.data": 260741440,
+    "config.json": 3,
+    "fast_ar_int4.onnx": 156318,
+    "fast_ar_int4.onnx.data": 35055104,
+    "runtime_manifest.json": 1080,
+    "slow_ar_int4.onnx": 900218,
+    "slow_ar_int4.onnx.data": 290267090,
+    "tokenizer/tokenizer.json": 12217872,
+    "registration/codec_encoder_fp16.onnx": 940787,
+    "registration/codec_encoder_fp16.onnx.data": 414425088,
+    "registration/registration_manifest.json": 165,
+}
+
+TTS_META: dict[str, dict] = {
+    "supertonic-3": {
+        "key": "supertonic-3",
+        "name": "Supertonic 3",
+        "subtitle": "Fast CPU realtime · 31 languages · 44.1 kHz",
+        "repo": "Supertone/supertonic-3",
+        "license": "BigScience Open RAIL-M",
+        "licenseUrl": "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE",
+        "licenseNotice": (
+            "Subject to BigScience Open RAIL-M Attachment A use-based restrictions "
+            "(no unlawful, deceptive, or harmful impersonation)."
+        ),
+        "sampleRate": 44100,
+        "languages": [
+            "en", "es", "fr", "de", "it", "pt", "ja", "ko", "ar", "bg", "cs",
+            "da", "el", "et", "fi", "hi", "hr", "hu", "id", "lt", "lv", "nl",
+            "pl", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi",
+        ],
+        "speedRange": [0.5, 2.0],
+        "supportsCloning": False,
+        "voices": ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"],
+        "defaultVoice": "F1",
+        "supportedDevices": ["cpu", "cuda", "igpu"],
+        "recommendedDevice": "cpu",
+    },
+    "libra-tts": {
+        "key": "libra-tts",
+        "name": "Libra-TTS 0.3B",
+        "subtitle": "High quality · 16 languages · 24 kHz",
+        "repo": "Ekam/Libra-TTS",
+        "license": "Apache-2.0",
+        "licenseUrl": "https://huggingface.co/Ekam/Libra-TTS/blob/main/LICENSE",
+        "licenseNotice": "",
+        "sampleRate": 24000,
+        "languages": [
+            "en", "es", "fr", "de", "it", "pt", "zh", "ja", "ko", "ru",
+            "ar", "hi", "pa", "id", "bn", "ur",
+        ],
+        "speedRange": [0.5, 2.0],
+        "supportsCloning": False,
+        "voices": ["sofia", "jon", "nina", "bob", "aliya", "maya", "sam", "omar"],
+        "defaultVoice": "sofia",
+        "supportedDevices": ["cpu", "cuda"],
+        "recommendedDevice": "cuda",
+    },
+    "audio8-int4": {
+        "key": "audio8-int4",
+        "name": "Audio8 0.6B INT4",
+        "subtitle": "High quality + zero-shot voice cloning · 44.1 kHz",
+        "repo": "Edge0/Audio8-TTS-Preview-0.6B-ONNX-INT4",
+        "license": "Apache-2.0",
+        "licenseUrl": "https://github.com/Audio8-AI/Audio8_TTS/blob/master/LICENSE",
+        "licenseNotice": "",
+        "sampleRate": 44100,
+        "languages": ["en", "es", "fr", "de", "it", "pt", "ja", "ko", "nl", "pl", "ru", "ar", "zh"],
+        "speedRange": [0.5, 2.0],
+        "supportsCloning": True,
+        "voices": [],
+        "defaultVoice": "",
+        "supportedDevices": ["cpu", "cuda"],
+        "recommendedDevice": "cpu",
+    },
+}
+
+FILES["supertonic-3"] = {
+    name: {"size": size, "url": _SUPERTONIC_BASE + name} for name, size in _SUPERTONIC_FILES.items()
+}
+FILES["libra-tts"] = {
+    name: {"size": size, "url": _LIBRA_BASE + name} for name, size in _LIBRA_FILES.items()
+}
+FILES["audio8-int4"] = {
+    name: {"size": size, "url": _AUDIO8_BASE + name} for name, size in _AUDIO8_FILES.items()
+}
 for key in SPEECH:
     spec_path = Path(__file__).with_name(key + ".json")
     if not spec_path.is_file():

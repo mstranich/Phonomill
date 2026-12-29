@@ -35,12 +35,15 @@ from . import (
     service,
     streaming,
     transcriptions,
+    tts_api,
     watch,
 )
 from .bergamot import Translator
 from .catalog import ROOT
 from .media import Expired, refs
 from .runtime import Busy, Runtime
+from .tts import decode_wav_mono
+from .tts_runtime import TtsRuntime
 
 
 @asynccontextmanager
@@ -53,6 +56,7 @@ async def lifespan(app):
         public_listener.stop()
         watch.watcher.stop()
         batch.queue.stop()
+        tts_runtime.unload()
         runtime.unload()
 
 
@@ -71,6 +75,7 @@ if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
 
 translator = Translator()
 runtime = Runtime(gpu)
+tts_runtime = TtsRuntime(gpu, runtime.settings)
 public_listener = service.PublicListener()
 _internal_port: int | None = None
 _desktop_token: str | None = None
@@ -126,38 +131,69 @@ def same_origin(req):
     return not origin or urlsplit(origin).netloc == req.headers.get("host")
 
 
-@app.middleware("http")
-async def headers(req: Request, call_next):
-    cfg = runtime.settings.get()
-    client_host = req.client.host if req.client else None
-    if not service.is_client_allowed(
-        client_host,
-        lan_enabled=bool(cfg["lanEnabled"]),
-        internet_enabled=bool(cfg["internetEnabled"]),
-    ):
-        return JSONResponse({"detail": "Client IP not allowed by current network scope"}, 403)
-    if req.method not in ("GET", "HEAD") and (
-        not same_origin(req)
-        or (req.url.path != transcriptions.PATH and req.headers.get("x-phonomill") != "1")
-    ):
-        return JSONResponse({"detail": "Local requests only"}, 403)
-    res = await call_next(req)
-    res.headers.update(
-        {
-            "Cross-Origin-Embedder-Policy": "credentialless",
-            "Cross-Origin-Opener-Policy": "same-origin",
-            "Cross-Origin-Resource-Policy": "same-origin",
-            "Cache-Control": "no-cache",
-        }
-    )
-    return res
+_SECURITY_HEADERS = (
+    (b"cross-origin-embedder-policy", b"credentialless"),
+    (b"cross-origin-opener-policy", b"same-origin"),
+    (b"cross-origin-resource-policy", b"same-origin"),
+    (b"cache-control", b"no-cache"),
+)
+
+
+class _SecurityHeadersMiddleware:
+    """Pure ASGI middleware so request.is_disconnected() sees http.disconnect immediately."""
+
+    def __init__(self, asgi_app):
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        req = Request(scope)
+        cfg = runtime.settings.get()
+        client_host = req.client.host if req.client else None
+        if not service.is_client_allowed(
+            client_host,
+            lan_enabled=bool(cfg["lanEnabled"]),
+            internet_enabled=bool(cfg["internetEnabled"]),
+        ):
+            resp = JSONResponse({"detail": "Client IP not allowed by current network scope"}, 403)
+            await resp(scope, receive, send)
+            return
+        if req.method not in ("GET", "HEAD") and (
+            not same_origin(req)
+            or (
+                req.url.path not in (transcriptions.PATH, tts_api.SPEECH_PATH)
+                and req.headers.get("x-phonomill") != "1"
+            )
+        ):
+            resp = JSONResponse({"detail": "Local requests only"}, 403)
+            await resp(scope, receive, send)
+            return
+
+        async def _send_with_headers(message):
+            if message["type"] == "http.response.start":
+                raw_headers = list(message.get("headers") or [])
+                existing = {k.lower() for k, _ in raw_headers}
+                for hk, hv in _SECURITY_HEADERS:
+                    if hk not in existing:
+                        raw_headers.append((hk, hv))
+                    else:
+                        raw_headers = [(k, hv if k.lower() == hk else v) for k, v in raw_headers]
+                message = {**message, "headers": raw_headers}
+            await send(message)
+
+        await self.app(scope, receive, _send_with_headers)
+
+
+app.add_middleware(_SecurityHeadersMiddleware)
 
 
 BUILD_MISSING = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Phonomill</title>
 <h1>The WebUI has not been built</h1>
 <p>Run <code>npm ci</code> and <code>npm run build:browser</code> or <code>npm run build:desktop</code> in <code>frontend</code>, then reload.</p>
 <p>The <a href="/legacy/">original WebUI</a> works without a build.</p></html>"""
-_ANGULAR_ROUTES = {"", "home", "editor", "online", "batch", "folders", "api", "settings"}
+_ANGULAR_ROUTES = {"", "home", "editor", "tts", "online", "batch", "folders", "api", "settings", "settings/models"}
 
 
 def _resolve_dist(base):
@@ -209,8 +245,11 @@ def desktop_root():
 
 
 @app.get("/desktop/")
+@app.get("/desktop/settings/models")
 @app.get("/desktop/{path}")
 def desktop(request: Request, path: str = ""):
+    if request.url.path.endswith("/settings/models"):
+        path = "settings/models"
     if _internal_port is not None:
         server = request.scope.get("server")
         if not server or server[1] != _internal_port:
@@ -231,8 +270,11 @@ def desktop(request: Request, path: str = ""):
 
 # One segment only: nested paths such as /api/engine keep their own routes and 404s.
 @app.get("/")
+@app.get("/settings/models")
 @app.get("/{path}")
 def webui(request: Request, path: str = ""):
+    if request.url.path == "/settings/models":
+        path = "settings/models"
     if _internal_port is not None:
         server = request.scope.get("server")
         if server and server[1] == _internal_port:
@@ -938,15 +980,185 @@ async def transcribe_file(request: Request):
 @app.get("/v1/models")
 def api_models(request: Request):
     require_api(request)
-    items = transcriptions.model_list(catalog.inventory(), runtime.settings.get()["model"])
-    return {"object": "list", "data": list(items.values())}
+    inv = catalog.inventory()
+    items = transcriptions.model_list(inv, runtime.settings.get()["model"])
+    data = [{**item, "kind": "stt"} for item in items.values()]
+    for alias in ("tts-1", "tts-1-hd", "gpt-4o-mini-tts"):
+        data.append({"id": alias, "object": "model", "owned_by": "phonomill", "kind": "tts"})
+    for key in catalog.TTS_MODELS:
+        entry = inv.get(key, {})
+        installed = bool(entry.get("size")) and entry.get("have") == entry.get("size")
+        data.append({"id": key, "object": "model", "owned_by": "phonomill", "installed": installed, "kind": "tts"})
+    return {"object": "list", "data": data}
 
 
 @app.get("/v1/models/{name}")
 def api_model(request: Request, name: str):
     require_api(request)
     items = transcriptions.model_list(catalog.inventory(), runtime.settings.get()["model"])
-    if name not in items:
-        error = transcriptions.RequestError("Model not found or not installed.", 404, "model")
-        return transcriptions.error_response(error, "model_not_found")
-    return items[name]
+    if name in items:
+        return {**items[name], "kind": "stt"}
+    if name in catalog.TTS_MODELS or name in ("tts-1", "tts-1-hd", "gpt-4o-mini-tts"):
+        return {"id": name, "object": "model", "owned_by": "phonomill", "kind": "tts"}
+    error = transcriptions.RequestError("Model not found or not installed.", 404, "model")
+    return transcriptions.error_response(error, "model_not_found")
+
+
+@app.post(tts_api.SPEECH_PATH)
+async def api_audio_speech(request: Request):
+    require_api(request)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": {"message": "Invalid JSON body"}}, 400)
+    return await tts_api.handle_openai_speech(body, tts_runtime, request=request)
+
+
+@app.get(tts_api.VOICES_PATH)
+def api_audio_voices(request: Request):
+    require_api(request)
+    return {"voices": tts_runtime.list_voices()}
+
+
+@app.websocket(tts_api.ELEVENLABS_WS_PATH)
+async def ws_elevenlabs_tts(ws: WebSocket, voice_id: str):
+    cfg = runtime.settings.get()
+    client_host = ws.client.host if ws.client else None
+    if not service.is_client_allowed(
+        client_host,
+        lan_enabled=bool(cfg["lanEnabled"]),
+        internet_enabled=bool(cfg["internetEnabled"]),
+    ):
+        return await ws.close(code=4403)
+    if not same_origin(ws):
+        return await ws.close(code=4403)
+    if not cfg["apiEnabled"] and not ws.headers.get("origin"):
+        return await ws.close(code=4403)
+    await tts_api.handle_elevenlabs_ws(ws, voice_id, tts_runtime)
+
+
+@app.websocket(tts_api.DEEPGRAM_WS_PATH)
+async def ws_deepgram_tts(ws: WebSocket):
+    cfg = runtime.settings.get()
+    client_host = ws.client.host if ws.client else None
+    if not service.is_client_allowed(
+        client_host,
+        lan_enabled=bool(cfg["lanEnabled"]),
+        internet_enabled=bool(cfg["internetEnabled"]),
+    ):
+        return await ws.close(code=4403)
+    if not same_origin(ws):
+        return await ws.close(code=4403)
+    if not cfg["apiEnabled"] and not ws.headers.get("origin"):
+        return await ws.close(code=4403)
+    await tts_api.handle_deepgram_ws(ws, tts_runtime)
+
+
+# --- Internal UI TTS endpoints ---
+
+
+@app.get("/api/tts/status")
+def api_tts_status():
+    return {
+        **tts_runtime.status(),
+        "models": catalog.TTS_META,
+        "voices": tts_runtime.list_voices(),
+        "cudaAvailable": gpu is not None and catalog.cuda_libraries_available(),
+        "hasGpu": gpu is not None,
+    }
+
+
+@app.post("/api/tts/load")
+async def api_tts_load(request: Request):
+    _require_local(request)
+    body = await request.json() if await request.body() else {}
+    try:
+        return await run_in_threadpool(tts_runtime.load, body)
+    except Busy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/tts/unload")
+def api_tts_unload(request: Request):
+    _require_local(request)
+    tts_runtime.unload()
+    return tts_runtime.status()
+
+
+@app.post("/api/tts/cancel")
+def api_tts_cancel():
+    tts_runtime.cancel()
+    return {"cancelled": True}
+
+
+@app.post("/api/tts/synthesize")
+async def api_tts_synthesize(request: Request):
+    body = await request.json()
+    return await tts_api.handle_openai_speech(body, tts_runtime, request=request)
+
+
+@app.post("/api/tts/benchmark")
+async def api_tts_benchmark(request: Request):
+    _require_local(request)
+    body = await request.json()
+    model = str(body.get("model") or "")
+    device = str(body.get("device") or "cpu").lower()
+    threads = int(body.get("threads") or runtime.settings.get().get("ttsThreads", 4))
+    if model not in catalog.TTS_MODELS:
+        raise HTTPException(400, f"Unknown TTS model: {model!r}")
+    try:
+        return await run_in_threadpool(tts_runtime.benchmark, model, device, threads)
+    except Busy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/tts/voices")
+def api_tts_voices():
+    return {"voices": tts_runtime.list_voices()}
+
+
+@app.post("/api/tts/voices/register")
+async def api_tts_register_voice(request: Request):
+    _require_local(request)
+    form = await request.form()
+    name = str(form.get("name") or "")
+    transcript = str(form.get("transcript") or "")
+    start_s = float(form.get("start_s") or 0.0)
+    end_raw = form.get("end_s")
+    end_s = float(end_raw) if end_raw not in (None, "") else None
+    upload = form.get("audio")
+    if upload is None or not hasattr(upload, "read"):
+        raise HTTPException(400, "Missing 'audio' file upload.")
+    raw = await upload.read()
+    try:
+        audio_f32, _orig_dur = decode_wav_mono(raw)
+        meta = await run_in_threadpool(
+            tts_runtime.register_voice,
+            name=name,
+            transcript=transcript,
+            audio_f32=audio_f32,
+            sample_rate=44100,
+            start_s=start_s,
+            end_s=end_s,
+        )
+        return meta
+    except Busy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/api/tts/voices/{name}")
+def api_tts_delete_voice(request: Request, name: str):
+    _require_local(request)
+    try:
+        deleted = tts_runtime.delete_voice(name)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not deleted:
+        raise HTTPException(404, "Voice profile not found.")
+    return {"deleted": name}

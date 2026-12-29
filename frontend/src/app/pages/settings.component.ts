@@ -2,6 +2,7 @@ import { A11yModule } from '@angular/cdk/a11y';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { EngineClient } from '../services/engine-client.service';
 import { PLATFORM_ADAPTER } from '../platform/platform.tokens';
@@ -16,92 +17,25 @@ const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [FormsModule, A11yModule],
+  imports: [FormsModule, A11yModule, RouterLink],
   template: `
     <div class="page">
       <h1>Settings</h1>
 
       <section class="card">
-        <div class="pad"><h2>Speech model</h2></div>
-        @if (packages.error()) {
-          <div class="pad err" role="alert">{{ packages.error() }}</div>
-        }
-        @for (entry of packageRows(); track entry.key) {
-          <div class="field">
-            <div>
-              <b>{{ modelLabel(entry.key) }}</b>
-              <small>
-                @if (entry.key === 'voice') {
-                  @if (entry.installed) {
-                    {{ formatPackageSize(entry.size) }} on disk
-                  } @else {
-                    {{ formatPackageSize(entry.size) }}. Not installed
-                  }
-                } @else {
-                  @if (entry.installed) {
-                    {{ formatPackageSize(entry.size) }} on disk.
-                  } @else {
-                    {{ formatPackageSize(entry.size) }}.
-                  }
-                  @if (isLoaded(entry.key)) {
-                    <span class="good"> Loaded on the {{ loadedDevice() }}</span>
-                  } @else if (entry.installed) {
-                    Installed
-                  } @else {
-                    Not installed
-                  }
-                }
-              </small>
-              @if (entry.progress) {
-                <div class="bar" style="margin-top: 6px; max-width: 260px">
-                  <i [style.width.%]="percent(entry.progress.got, entry.progress.total)"></i>
-                </div>
-              }
-            </div>
-            <span class="row">
-              @if (engine.capabilities().canControlEngine) {
-                @if (entry.key !== 'voice' && isLoaded(entry.key)) {
-                  <button type="button" class="btn" [disabled]="engine.busy()" (click)="unload()">
-                    Unload
-                  </button>
-                } @else if (entry.key !== 'voice' && entry.installed && !isLoaded(entry.key)) {
-                  <button
-                    type="button"
-                    class="btn"
-                    [disabled]="engine.busy()"
-                    (click)="loadSpecificModel(entry.key)"
-                  >
-                    Load
-                  </button>
-                }
-              }
-              @if (engine.capabilities().canManageModels) {
-                @if (!entry.installed) {
-                  <button
-                    type="button"
-                    class="btn"
-                    [disabled]="!!entry.progress"
-                    (click)="packages.download(entry.key)"
-                  >
-                    Install
-                  </button>
-                } @else {
-                  <button type="button" class="btn" (click)="confirmRemove(entry.key)">Remove</button>
-                }
-              }
-            </span>
+        <div class="pad"><h2>Models</h2></div>
+        <div class="field">
+          <div>
+            <b>Transcription &amp; Speech Models</b>
+            <small>Install, load, unload, remove, and benchmark STT and TTS models.</small>
           </div>
-        } @empty {
-          <div class="field">
-            <div><small class="quiet">No packages reported by the server.</small></div>
-            <span></span>
-          </div>
-        }
+          <a routerLink="/settings/models" class="btn">Manage models</a>
+        </div>
       </section>
 
       @if (engine.capabilities().canManageDevice) {
         <section class="card">
-          <div class="pad"><h2>Processing</h2></div>
+          <div class="pad"><h2>Speech-To-Text Processing</h2></div>
         @if (engine.error()) {
           <div class="pad err" role="alert">{{ engine.error() }}</div>
         }
@@ -212,6 +146,83 @@ const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
                 (change)="onIdleChange()"
                 name="idleMinutes"
                 aria-label="Unload after minutes"
+                style="width: 84px"
+              />
+              <span>min</span>
+            }
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="pad"><h2>Text-To-Speech Processing</h2></div>
+        <div class="field">
+          <div>
+            <b>Run on</b>
+            <small>
+              @if (canUseGpu()) {
+                NVIDIA GPU detected. The CPU leaves it free for other programs.
+              } @else if (hasGpu()) {
+                NVIDIA GPU detected, but CUDA libraries are not installed. Run
+                <code>scoop install phonomill-cuda</code> to enable GPU.
+              } @else {
+                No NVIDIA GPU detected. Runs on the CPU.
+              }
+            </small>
+          </div>
+          <select
+            aria-label="Run TTS on"
+            [(ngModel)]="draftTtsDevice"
+            (ngModelChange)="saveTtsSettings()"
+            name="ttsDevice"
+          >
+            <option value="cpu">CPU</option>
+            @if (canUseGpu()) {
+              <option value="cuda">GPU</option>
+            }
+          </select>
+        </div>
+        <div class="field">
+          <div>
+            <b>Threads</b>
+            <small>Applied to ONNX Runtime inference (1–64). Requires reloading the worker.</small>
+          </div>
+          <input
+            type="number"
+            aria-label="TTS Threads"
+            [(ngModel)]="draftTtsThreads"
+            (ngModelChange)="saveTtsSettings()"
+            name="ttsThreads"
+            min="1"
+            max="64"
+          />
+        </div>
+        <div class="field">
+          <div>
+            <b>Unload when idle</b>
+            <small>Frees memory and keeps the files.</small>
+          </div>
+          <div class="row">
+            <select
+              [(ngModel)]="draftTtsIdleMode"
+              (ngModelChange)="onTtsIdleChange()"
+              name="ttsIdleMode"
+              aria-label="Unload TTS when idle"
+            >
+              <option value="600">After 10 minutes</option>
+              <option value="1">Immediately</option>
+              <option value="0">Never</option>
+              <option value="custom">Custom (minutes)</option>
+            </select>
+            @if (draftTtsIdleMode === 'custom') {
+              <input
+                type="number"
+                min="1"
+                max="1440"
+                [(ngModel)]="draftTtsIdleMinutes"
+                (change)="onTtsIdleChange()"
+                name="ttsIdleMinutes"
+                aria-label="Unload TTS after minutes"
                 style="width: 84px"
               />
               <span>min</span>
@@ -436,31 +447,14 @@ const ASK_DOWNLOAD_KEY = 'phonomill-ng:ask-download';
       }
 
       <section class="card">
-        <div class="pad"><h2>Benchmark</h2></div>
-        <div class="field">
-          <div>
-            <b>Measure this computer</b>
-            <small>
-              @if (benchResult()) {
-                {{ benchResult() }}
-              } @else {
-                Transcribes a 25 s clip three times and compares CPU and GPU.
-              }
-            </small>
-          </div>
-          <button type="button" class="btn" [disabled]="benchRunning()" (click)="runBenchmark()">
-            {{ benchRunning() ? 'Running…' : 'Run benchmark' }}
-          </button>
-        </div>
-      </section>
-
-      <section class="card">
         <div class="pad"><h2>About</h2></div>
         <div class="field">
           <div>
             <b>Licenses and credits</b>
             <small>
-              Cohere Transcribe 2, WeSpeaker, Firefox Translations, Bergamot and Earshot.
+              Cohere Transcribe 2, WeSpeaker, Firefox Translations, Bergamot, Earshot,
+              Supertone/supertonic-3 (BigScience Open RAIL-M), Ekam/Libra-TTS (Apache-2.0),
+              and Edge0/Audio8-TTS-Preview-0.6B-ONNX-INT4 (Apache-2.0).
             </small>
           </div>
           <button type="button" class="btn" (click)="creditsOpen.set(!creditsOpen())">
@@ -503,7 +497,38 @@ export class SettingsComponent implements OnInit {
   protected draftDecoderGpu = true;
   protected draftThreads = 4;
   protected draftIdle = 600;
+  protected draftTtsDevice = 'cpu';
+  protected draftTtsThreads = 4;
+  protected draftTtsIdleSeconds = 600;
+  protected draftTtsIdleMode = '600';
+  protected draftTtsIdleMinutes = 10;
   protected readonly requiresReload = signal(false);
+
+  protected onTtsIdleChange(): void {
+    this.draftTtsIdleSeconds =
+      this.draftTtsIdleMode === 'custom'
+        ? Math.max(1, Math.min(1440, Math.round(Number(this.draftTtsIdleMinutes) || 10))) * 60
+        : Number(this.draftTtsIdleMode) || 0;
+    void this.saveTtsSettings();
+  }
+
+  protected async saveTtsSettings(): Promise<void> {
+    try {
+      await firstValueFrom(
+        this.http.put(
+          '/api/settings',
+          {
+            ttsDevice: this.draftTtsDevice,
+            ttsThreads: Math.max(1, Math.min(64, Math.round(Number(this.draftTtsThreads) || 4))),
+            ttsIdleSeconds: Math.max(0, Math.min(86400, Math.round(Number(this.draftTtsIdleSeconds) || 0))),
+          },
+          { headers: this.headers }
+        )
+      );
+    } catch {
+      // handled by settings refresh
+    }
+  }
 
   protected readonly askDownload = signal(this.readAskDownload());
   protected readonly autostartEnabled = signal(false);

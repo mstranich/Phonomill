@@ -6,6 +6,8 @@ dependencies=[
     "fastapi",
     "uvicorn[standard]",
     "numpy",
+    "scipy>=1.14",
+    "tokenizers>=0.20,<1",
     "onnxruntime-gpu==1.24.4",
     "nvidia-cublas-cu12",
     "nvidia-cudnn-cu12",

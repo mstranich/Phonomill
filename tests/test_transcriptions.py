@@ -297,7 +297,7 @@ def test_models(stub, monkeypatch):
     sizes = {"q4": {"have": 1, "size": 1}, "large-q4": {"have": 0, "size": 1}}
     monkeypatch.setattr(catalog, "inventory", lambda: sizes)
     r = client.get("/v1/models").json()
-    assert r["object"] == "list" and [m["id"] for m in r["data"]] == ["nano", "q4"]
+    assert r["object"] == "list" and [m["id"] for m in r["data"] if m.get("kind") == "stt"] == ["nano", "q4"]
     settings["model"] = "q4"
     assert client.get("/v1/models/whisper-1").json()["object"] == "model"
     r = client.get("/v1/models/transcribe")

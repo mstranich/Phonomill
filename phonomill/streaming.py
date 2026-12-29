@@ -20,12 +20,19 @@ MAX_TURN = 20 * RATE
 class Turns:
     """30 ms energy VAD, 510 ms pre-roll, one second of trailing silence."""
 
-    def __init__(self):
+    def __init__(self, silence_ms: int = 990):
         self.noise = deque(maxlen=100)
         self.pre = deque(maxlen=17)
         self.frames = []
         self.total = self.silence = self.voiced = 0
         self.carry = np.empty(0, dtype="f4")
+        self.silence_frames = 33
+        self.set_silence_ms(silence_ms)
+
+    def set_silence_ms(self, silence_ms: int | float) -> int:
+        ms = max(150, min(5000, int(round(float(silence_ms)))))
+        self.silence_frames = max(5, round(ms * RATE / (1000 * FRAME)))
+        return self.silence_frames * FRAME * 1000 // RATE
 
     def current(self):
         return self.total - len(self.frames) * FRAME, np.concatenate(self.frames)
@@ -52,7 +59,7 @@ class Turns:
                 self.silence = 0
             else:
                 self.silence += 1
-            if self.silence >= 33:
+            if self.silence >= self.silence_frames:
                 if self.voiced >= 9:
                     yield (*self.current(), False)
                 self.frames.clear()
@@ -91,11 +98,15 @@ def options(msg):
     for k in ("gpu", "half", "decoderGpu", "timestamps", "partial"):
         if k in msg and not isinstance(msg[k], bool):
             raise ValueError(f"Expected boolean {k}.")
+    silence_ms = msg.get("silence_duration_ms", 990)
+    if isinstance(silence_ms, bool) or not isinstance(silence_ms, (int, float)) or not 150 <= float(silence_ms) <= 5000:
+        raise ValueError("silence_duration_ms must be between 150 and 5000.")
     return {
         **msg,
         "model": MODELS[key],
         "mode": msg.get("mode", "verbatim"),
         "timestamps": msg.get("timestamps", True),
+        "silence_duration_ms": int(round(float(silence_ms))),
     }
 
 
@@ -126,7 +137,7 @@ async def receive(ws, queue, kind):
 
 
 async def process(ws, queue, opts, infer):
-    turns = Turns()
+    turns = Turns(silence_ms=opts.get("silence_duration_ms", 990))
     turn_id = 0
     continuing = False
     last_size = 0

@@ -9,6 +9,7 @@ import { EngineClient } from './services/engine-client.service';
 import { MediaSessionService } from './services/media-session.service';
 import { OnlineClientService } from './services/online-client.service';
 import { SpeechSessionService } from './services/speech-session.service';
+import { TtsClientService } from './services/tts-client.service';
 import { WatchClientService } from './services/watch-client.service';
 
 @Component({
@@ -31,10 +32,12 @@ export class App implements OnInit {
   private readonly speech = inject(SpeechSessionService);
   private readonly online = inject(OnlineClientService);
   private readonly batch = inject(BatchClient);
+  private readonly tts = inject(TtsClientService);
   private readonly watch = inject(WatchClientService);
 
   protected readonly hasActiveDocument = this.mediaSession.hasActiveDocument;
   protected readonly isRecording = this.speech.recording;
+  protected readonly ttsGenerating = computed(() => this.tts.generating());
   protected readonly editorTranscribing = computed(
     () => (this.speech.busy() && !this.speech.recording()) || this.speech.rangeBusy(),
   );
@@ -90,9 +93,8 @@ export class App implements OnInit {
   protected readonly apiServing = computed(
     () =>
       this.apiEnabled() &&
-      (this.engine.engine()?.jobs ?? 0) > 0 &&
-      !this.speech.busy() &&
-      !this.batchRunning(),
+      (((this.engine.engine()?.jobs ?? 0) > 0 && !this.speech.busy() && !this.batchRunning()) ||
+        (Boolean(this.tts.status()?.generating) && !this.tts.generating())),
   );
   protected readonly menuOpen = signal(false);
 

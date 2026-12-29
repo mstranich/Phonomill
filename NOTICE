@@ -1,0 +1,28 @@
+Phonomill — Third-Party Model & Component Notices
+=================================================
+
+Phonomill itself is licensed under the Apache License, Version 2.0 (see LICENSE).
+The following optional machine-learning models are downloaded on demand by the user
+from their respective upstream repositories and remain governed by their own licenses:
+
+Speech-to-Text (Transcription Models)
+-------------------------------------
+- Cohere Transcribe 2 (`q4`, `large-q4`): Cohere Labs / Earshot ONNX export.
+- WeSpeaker (`voice`): VoxCeleb ResNet34-LM speaker embedding model.
+- Firefox Translations / Bergamot (`rt` and translation models): Mozilla / Bergamot.
+
+Text-to-Speech (Speech Models)
+------------------------------
+- Supertone/supertonic-3 (`supertonic-3`):
+  Licensed under the BigScience Open RAIL-M License (August 18, 2022).
+  Downstream use of this model and its derivatives is subject to the use-based
+  restrictions in Attachment A of the BigScience Open RAIL-M License.
+  Source: https://huggingface.co/Supertone/supertonic-3
+
+- Ekam/Libra-TTS (`libra-tts`):
+  Licensed under the Apache License, Version 2.0.
+  Source: https://huggingface.co/Ekam/Libra-TTS
+
+- Edge0/Audio8-TTS-Preview-0.6B-ONNX-INT4 (`audio8-int4`):
+  Licensed under the Apache License, Version 2.0.
+  Source: https://huggingface.co/Edge0/Audio8-TTS-Preview-0.6B-ONNX-INT4

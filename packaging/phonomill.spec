@@ -20,6 +20,7 @@ datas = [
     (str(ROOT / "js"), "js"),
     (str(ROOT / "vendor"), "vendor"),
     (str(ROOT / "LICENSE"), "."),
+    (str(ROOT / "NOTICE"), "."),
 ]
 datas += collect_data_files("webview")
 datas += collect_data_files("wasmtime")
@@ -36,6 +37,9 @@ hiddenimports = [
     "uvicorn.lifespan",
     "uvicorn.lifespan.on",
     "phonomill.engine",
+    "phonomill.tts",
+    "phonomill.tts_runtime",
+    "phonomill.tts_api",
     "phonomill.desktop",
     "phonomill.tray",
     "phonomill.windows_memory",

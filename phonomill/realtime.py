@@ -30,7 +30,10 @@ CLIENT_EVENTS = {
     "input_audio_buffer.clear",
 }
 
-# Effective fixed parameters of phonomill.streaming.Turns.
+MIN_SILENCE_MS = 150
+MAX_SILENCE_MS = 5000
+
+# Effective default parameters of phonomill.streaming.Turns.
 EFFECTIVE_VAD = {
     "type": "server_vad",
     "threshold": 0.5,
@@ -160,7 +163,7 @@ class RealtimeSession:
         self.session_id = _new_id("sess")
         self.cfg, self._init_errors = self._initial_config()
         self.resampler = Resampler(self.cfg["rate"])
-        self.turns = Turns()
+        self.turns = self._new_turns()
         self.manual_buffer: list[np.ndarray] = []
         self.manual_samples = 0
         self.previous_item_id: str | None = None
@@ -218,6 +221,11 @@ class RealtimeSession:
                 }
             },
         }
+
+    def _new_turns(self) -> Turns:
+        td = self.cfg.get("turn_detection")
+        ms = int(td["silence_duration_ms"]) if isinstance(td, dict) and "silence_duration_ms" in td else 990
+        return Turns(silence_ms=ms)
 
     def _infer_opts(self) -> dict:
         settings = self.get_settings()
@@ -394,7 +402,25 @@ class RealtimeSession:
                                 )
                             )
                             return
-                        new_td = dict(EFFECTIVE_VAD)
+                        base_td = dict(self.cfg["turn_detection"] or EFFECTIVE_VAD)
+                        if "silence_duration_ms" in td and td["silence_duration_ms"] is not None:
+                            s_ms = td["silence_duration_ms"]
+                            if (
+                                isinstance(s_ms, bool)
+                                or not isinstance(s_ms, (int, float))
+                                or not MIN_SILENCE_MS <= float(s_ms) <= MAX_SILENCE_MS
+                            ):
+                                await self._send(
+                                    _error_event(
+                                        f"silence_duration_ms must be between {MIN_SILENCE_MS} and {MAX_SILENCE_MS}.",
+                                        param="session.audio.input.turn_detection.silence_duration_ms",
+                                        event_id=event_id,
+                                    )
+                                )
+                                return
+                            eff_ms = max(5, round(float(s_ms) * RATE / (1000 * FRAME))) * FRAME * 1000 // RATE
+                            base_td["silence_duration_ms"] = eff_ms
+                        new_td = base_td
                     else:
                         await self._send(
                             _error_event(
@@ -424,6 +450,8 @@ class RealtimeSession:
             self.cfg["rate"] = new_rate
             self.resampler = Resampler(new_rate)
         self.cfg["turn_detection"] = new_td
+        if new_td is not None:
+            self.turns.set_silence_ms(new_td["silence_duration_ms"])
 
         await self._send(
             {
@@ -654,7 +682,7 @@ class RealtimeSession:
             return
         offset, audio = tail
         item_id = self.active_vad_item_id or _new_id("item")
-        self.turns = Turns()
+        self.turns = self._new_turns()
         self.active_vad_item_id = None
         self.last_partial_size = 0
         self.next_partial_at = 0.0
@@ -673,7 +701,7 @@ class RealtimeSession:
         self.manual_buffer.clear()
         self.manual_samples = 0
         self.resampler.reset()
-        self.turns = Turns()
+        self.turns = self._new_turns()
         self.active_vad_item_id = None
         self.last_partial_size = 0
         self.next_partial_at = 0.0

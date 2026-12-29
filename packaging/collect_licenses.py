@@ -14,6 +14,8 @@ SKIP_PREFIXES = ("nvidia-", "pytest", "playwright", "ruff", "openai", "pyinstall
 def collect_licenses(dest_dir: Path) -> int:
     dest_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", dest_dir / "PHONOMILL-LICENSE.txt")
+    if (ROOT / "NOTICE").is_file():
+        shutil.copy2(ROOT / "NOTICE", dest_dir / "PHONOMILL-NOTICE.txt")
 
     count = 1
     for dist in sorted(importlib.metadata.distributions(), key=lambda d: (d.metadata["Name"] or "").lower()):

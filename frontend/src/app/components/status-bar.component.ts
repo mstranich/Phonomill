@@ -1,14 +1,19 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { A11yModule } from '@angular/cdk/a11y';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { EngineClient } from '../services/engine-client.service';
 import { OnlineClientService } from '../services/online-client.service';
 import { PackageClient } from '../services/package-client.service';
 import { SpeechSessionService } from '../services/speech-session.service';
+import { TtsClientService, TtsModelMeta } from '../services/tts-client.service';
 
 @Component({
   selector: 'app-status-bar',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, FormsModule, A11yModule],
   template: `
     <footer class="status" aria-label="Status">
       @if (engine.offline()) {
@@ -22,13 +27,25 @@ import { SpeechSessionService } from '../services/speech-session.service';
       } @else {
         @if (engine.capabilities().canControlEngine) {
           <button type="button" data-model-dialog (click)="engine.openModelDialog()">
-            <i class="dot" [style.--c]="dotColor()"></i><b>{{ modelShort() }}</b
+            <i class="dot" [style.--c]="dotColor()"></i>STT: <b>{{ modelShort() }}</b
             >{{ ' ' + modelSuffix() }}
           </button>
         } @else {
           <span data-model-readonly>
-            <i class="dot" [style.--c]="dotColor()"></i><b>{{ modelShort() }}</b
+            <i class="dot" [style.--c]="dotColor()"></i>STT: <b>{{ modelShort() }}</b
             >{{ ' ' + modelSuffix() }}
+          </span>
+        }
+
+        @if (engine.capabilities().canControlEngine) {
+          <button type="button" data-tts-dialog (click)="openTtsDialog()">
+            <i class="dot" [style.--c]="ttsDotColor()"></i>TTS: <b>{{ ttsShort() }}</b
+            >{{ ' ' + ttsSuffix() }}
+          </button>
+        } @else {
+          <span data-tts-readonly>
+            <i class="dot" [style.--c]="ttsDotColor()"></i>TTS: <b>{{ ttsShort() }}</b
+            >{{ ' ' + ttsSuffix() }}
           </span>
         }
 
@@ -129,11 +146,130 @@ import { SpeechSessionService } from '../services/speech-session.service';
         </span>
       }
       @if (rightText(); as rt) {
-        <span class="quiet wide">{{ rt }}</span>
+        <span class="status-right wide">{{ rt }}</span>
       }
     </footer>
+
+    <dialog #ttsDlg aria-labelledby="tts-dt" (cancel)="onTtsCancel($event)" (click)="onTtsBackdropClick($event)">
+      @if (ttsDialogOpen()) {
+        <div class="dbody" cdkTrapFocus>
+          <h1 id="tts-dt" style="font-size: 20px">Speech model</h1>
+
+          @if (ttsDialogError()) {
+            <div class="card pad alert" role="alert">
+              <b class="err">{{ ttsDialogError() }}</b>
+              <br />
+              <small>Your choices are still here. Free some memory and try again, or use the CPU.</small>
+            </div>
+          }
+
+          <fieldset [disabled]="ttsDialogBusy()">
+            <legend>Model</legend>
+            @for (m of ttsModelList(); track m.key) {
+              <label class="opt">
+                <input type="radio" name="tm" [value]="m.key" [(ngModel)]="ttsModelDraft" />
+                <span>
+                  <b>{{ m.name }}</b>
+                  <small>{{ m.subtitle }}</small>
+                </span>
+                <small>{{ ttsModelSide(m.key) }}</small>
+              </label>
+            }
+          </fieldset>
+
+          <fieldset [disabled]="ttsDialogBusy()">
+            <legend>Run on</legend>
+            <label class="opt">
+              <input type="radio" name="td" value="cpu" [(ngModel)]="ttsDeviceDraft" />
+              <span>
+                <b>CPU</b>
+                <small>Works on every computer and uses RAM</small>
+              </span>
+              <small></small>
+            </label>
+            <label class="opt">
+              <input
+                type="radio"
+                name="td"
+                value="cuda"
+                [disabled]="!tts.status()?.cudaAvailable"
+                [(ngModel)]="ttsDeviceDraft"
+              />
+              <span>
+                <b>GPU</b>
+                <small>{{
+                  tts.status()?.cudaAvailable
+                    ? 'Faster, uses NVIDIA memory'
+                    : tts.status()?.hasGpu
+                      ? 'NVIDIA GPU detected — install phonomill-cuda (scoop install phonomill-cuda)'
+                      : 'No NVIDIA GPU detected'
+                }}</small>
+              </span>
+              <small></small>
+            </label>
+            @if (tts.status()?.openvinoAvailable) {
+              <label class="opt">
+                <input type="radio" name="td" value="igpu" [(ngModel)]="ttsDeviceDraft" />
+                <span>
+                  <b>iGPU (OpenVINO)</b>
+                  <small>Uses integrated Intel graphics</small>
+                </span>
+                <small></small>
+              </label>
+            }
+          </fieldset>
+
+          <label class="row">
+            <span class="fill"><b>Unload when idle</b></span>
+            <select aria-label="Unload TTS when idle" [(ngModel)]="ttsIdleMode" name="ttsIdleMode">
+              <option value="600">After 10 minutes</option>
+              <option value="1">Immediately</option>
+              <option value="0">Never</option>
+              <option value="custom">Custom (minutes)</option>
+            </select>
+            @if (ttsIdleMode === 'custom') {
+              <input
+                type="number"
+                min="1"
+                max="1440"
+                [(ngModel)]="ttsIdleMinutes"
+                name="ttsIdleMinutes"
+                aria-label="Unload TTS after minutes"
+                style="width: 84px"
+              />
+              <span>min</span>
+            }
+          </label>
+
+          <small>{{ ttsRunningSummary() }}</small>
+        </div>
+
+        <div class="dfoot">
+          <button
+            type="button"
+            class="btn"
+            [disabled]="!tts.status()?.loaded || ttsDialogBusy()"
+            (click)="unloadTts()"
+          >
+            Unload
+          </button>
+          <span class="fill"></span>
+          <button type="button" class="btn" [disabled]="ttsDialogBusy()" (click)="closeTtsDialog()">
+            Cancel
+          </button>
+          <button type="button" class="btn primary" [disabled]="ttsDialogBusy()" (click)="applyTtsDialog()">
+            {{ ttsDialogBusy() ? 'Loading…' : 'Apply & Load' }}
+          </button>
+        </div>
+      }
+    </dialog>
   `,
   styles: `
+    .status-right {
+      color: var(--status-ink);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
     .status {
       min-height: 36px;
       border-top: 1px solid var(--status-border);
@@ -260,14 +396,162 @@ import { SpeechSessionService } from '../services/speech-session.service';
     }
   `,
 })
-export class StatusBarComponent {
+export class StatusBarComponent implements OnInit, OnDestroy {
+  private readonly http = inject(HttpClient);
+  private ttsPollTimer: ReturnType<typeof setInterval> | null = null;
   protected readonly engine = inject(EngineClient);
   protected readonly online = inject(OnlineClientService);
   protected readonly packages = inject(PackageClient);
+  protected readonly tts = inject(TtsClientService);
   private readonly speech = inject(SpeechSessionService);
   protected readonly ramOpen = signal(false);
   protected readonly speedOpen = signal(false);
   protected readonly ytOpen = signal(false);
+
+  @ViewChild('ttsDlg') private ttsDlgRef?: ElementRef<HTMLDialogElement>;
+
+  protected readonly ttsDialogOpen = signal(false);
+  protected readonly ttsDialogBusy = signal(false);
+  protected readonly ttsDialogError = signal<string | null>(null);
+  protected ttsModelDraft = 'supertonic-3';
+  protected ttsDeviceDraft = 'cpu';
+  protected ttsIdleMode = '600';
+  protected ttsIdleMinutes = 10;
+
+  protected readonly ttsModelList = computed<TtsModelMeta[]>(() => {
+    const models = this.tts.status()?.models;
+    return models ? Object.values(models) : [];
+  });
+
+  protected readonly ttsDotColor = computed(() => {
+    const st = this.tts.status();
+    if (this.tts.generating()) return 'var(--signal)';
+    if (st?.loaded) return 'var(--ok)';
+    return 'var(--graphite)';
+  });
+
+  protected readonly ttsShort = computed(() => {
+    const st = this.tts.status();
+    const key = st?.model || this.ttsModelDraft;
+    return st?.models?.[key]?.name || key || 'Idle';
+  });
+
+  protected readonly ttsSuffix = computed(() => {
+    const st = this.tts.status();
+    const dev = (st?.device || this.ttsDeviceDraft || 'cpu').toUpperCase();
+    const on = dev === 'CUDA' ? 'GPU' : dev;
+    if (!st?.loaded) return `on the ${on}, loads on next use`;
+    return `on the ${on}`;
+  });
+
+  ngOnInit(): void {
+    void this.tts.refresh();
+    this.ttsPollTimer = setInterval(() => {
+      void this.tts.refresh();
+    }, 2000);
+  }
+
+  ngOnDestroy(): void {
+    if (this.ttsPollTimer) {
+      clearInterval(this.ttsPollTimer);
+      this.ttsPollTimer = null;
+    }
+  }
+
+  protected ttsModelSide(key: string): string {
+    const entry = this.packages.inventory()?.[key];
+    const bytes = entry?.size ?? 0;
+    const sizeLabel =
+      bytes >= 1024 ** 3
+        ? `${(bytes / 1024 ** 3).toFixed(2)} GB`
+        : bytes >= 1024 ** 2
+          ? `${(bytes / 1024 ** 2).toFixed(0)} MB`
+          : '';
+    if (entry && entry.size > 0 && entry.have === entry.size) {
+      return sizeLabel ? `${sizeLabel}, installed` : 'installed';
+    }
+    return sizeLabel || 'Not installed';
+  }
+
+  protected ttsRunningSummary(): string {
+    const st = this.tts.status();
+    if (!st?.loaded || !st.model) return 'No model is loaded yet.';
+    const name = st.models?.[st.model]?.name || st.model;
+    const dev = (st.device || 'cpu').toUpperCase();
+    const on = dev === 'CUDA' ? 'GPU' : dev;
+    const ramMb = st.ram ? Math.round(st.ram / (1024 * 1024)) : 0;
+    const ram = ramMb > 0 ? `, ${ramMb} MB of RAM` : '';
+    return `Now running: ${name} on the ${on}${ram}.`;
+  }
+
+  protected openTtsDialog(): void {
+    this.ttsDialogError.set(null);
+    const st = this.tts.status();
+    if (st?.model) this.ttsModelDraft = st.model;
+    if (st?.device) this.ttsDeviceDraft = st.device;
+    void this.tts.refresh();
+    this.ttsDialogOpen.set(true);
+    const dlg = this.ttsDlgRef?.nativeElement;
+    if (dlg && !dlg.open) dlg.showModal();
+  }
+
+  protected closeTtsDialog(): void {
+    const dlg = this.ttsDlgRef?.nativeElement;
+    if (dlg?.open) dlg.close();
+    this.ttsDialogOpen.set(false);
+  }
+
+  protected onTtsCancel(ev: Event): void {
+    ev.preventDefault();
+    if (!this.ttsDialogBusy()) this.closeTtsDialog();
+  }
+
+  protected onTtsBackdropClick(ev: MouseEvent): void {
+    if (ev.target === this.ttsDlgRef?.nativeElement && !this.ttsDialogBusy()) {
+      this.closeTtsDialog();
+    }
+  }
+
+  protected async applyTtsDialog(): Promise<void> {
+    this.ttsDialogBusy.set(true);
+    this.ttsDialogError.set(null);
+    const idleSec =
+      this.ttsIdleMode === 'custom'
+        ? Math.max(1, Math.min(1440, Math.round(Number(this.ttsIdleMinutes) || 10))) * 60
+        : Number(this.ttsIdleMode) || 0;
+    try {
+      await firstValueFrom(
+        this.http.put(
+          '/api/settings',
+          {
+            ttsModel: this.ttsModelDraft,
+            ttsDevice: this.ttsDeviceDraft,
+            ttsIdleSeconds: idleSec,
+          },
+          { headers: new HttpHeaders({ 'x-phonomill': '1' }) }
+        )
+      );
+      await this.tts.load(this.ttsModelDraft, this.ttsDeviceDraft);
+      this.closeTtsDialog();
+    } catch (err: unknown) {
+      this.ttsDialogError.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.ttsDialogBusy.set(false);
+    }
+  }
+
+  protected async unloadTts(): Promise<void> {
+    this.ttsDialogBusy.set(true);
+    this.ttsDialogError.set(null);
+    try {
+      await this.tts.unload();
+      this.closeTtsDialog();
+    } catch (err: unknown) {
+      this.ttsDialogError.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.ttsDialogBusy.set(false);
+    }
+  }
 
   protected readonly ytDlpBadge = computed(() => {
     const st = this.online.status()?.ytDlp;
@@ -294,7 +578,7 @@ export class StatusBarComponent {
   });
 
   protected readonly downloadingLabel = computed(() => {
-    if (this.engine.engine()?.loaded) return null;
+    if (this.anyModelInstalled()) return null;
     const entries = Object.entries(this.packages.progress()).filter(([, v]) => v != null);
     if (!entries.length) return null;
     const [key, prog] = entries[0];
@@ -305,7 +589,7 @@ export class StatusBarComponent {
 
   protected readonly rightText = computed(() => {
     const entries = Object.entries(this.packages.progress()).filter(([, v]) => v != null);
-    if (entries.length > 0 && this.engine.engine()?.loaded) {
+    if (entries.length > 0 && this.anyModelInstalled()) {
       const [key, prog] = entries[0];
       const pct = prog && prog.total ? Math.round((prog.got / prog.total) * 100) : 0;
       const name = key === 'q4' ? 'Nano' : key === 'large-q4' ? '2B' : key;

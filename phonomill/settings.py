@@ -26,6 +26,13 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "onlineDownloadsDir": "",
     "onlineMaxMb": 500,
     "onlineTimeoutSec": 600,
+    "ttsModel": "supertonic-3",
+    "ttsDevice": "cpu",
+    "ttsThreads": 4,
+    "ttsIdleSeconds": 600,
+    "ttsVoice": "F1",
+    "ttsLanguage": "es",
+    "ttsSpeed": 1.0,
 }
 
 # Mapping between API camelCase keys and TOML snake_case keys.
@@ -45,6 +52,13 @@ _TOML_KEYS = {
     "onlineDownloadsDir": "online_downloads_dir",
     "onlineMaxMb": "online_max_mb",
     "onlineTimeoutSec": "online_timeout_sec",
+    "ttsModel": "tts_model",
+    "ttsDevice": "tts_device",
+    "ttsThreads": "tts_threads",
+    "ttsIdleSeconds": "tts_idle_seconds",
+    "ttsVoice": "tts_voice",
+    "ttsLanguage": "tts_language",
+    "ttsSpeed": "tts_speed",
 }
 _API_KEYS = {v: k for k, v in _TOML_KEYS.items()}
 
@@ -97,6 +111,24 @@ def validate(data: dict) -> dict:
         raise SettingsError("port must be an integer from 1024 to 65535.")
     lan = merged["lanEnabled"]
     internet = merged["internetEnabled"] if lan else False
+    tts_model = merged["ttsModel"]
+    if tts_model not in catalog.TTS_MODELS:
+        raise SettingsError(f"Unknown TTS model: {tts_model!r}")
+    tts_device = str(merged["ttsDevice"]).strip().lower()
+    if tts_device not in ("cpu", "cuda", "igpu"):
+        raise SettingsError(f"Unknown TTS device: {tts_device!r}")
+    tts_threads = merged["ttsThreads"]
+    if type(tts_threads) is not int or not 1 <= tts_threads <= 64:
+        raise SettingsError("ttsThreads must be an integer from 1 to 64.")
+    tts_idle = merged["ttsIdleSeconds"]
+    if type(tts_idle) is not int or not 0 <= tts_idle <= 86400:
+        raise SettingsError("ttsIdleSeconds must be an integer from 0 to 86400.")
+    for key in ("ttsVoice", "ttsLanguage"):
+        if not isinstance(merged[key], str):
+            raise SettingsError(f"{key} must be a string.")
+    tts_speed = merged["ttsSpeed"]
+    if isinstance(tts_speed, bool) or not isinstance(tts_speed, (int, float)) or not 0.5 <= float(tts_speed) <= 2.0:
+        raise SettingsError("ttsSpeed must be a number from 0.5 to 2.0.")
     return {
         "model": model,
         "gpu": merged["gpu"],
@@ -113,6 +145,13 @@ def validate(data: dict) -> dict:
         "onlineDownloadsDir": merged["onlineDownloadsDir"].strip(),
         "onlineMaxMb": max_mb,
         "onlineTimeoutSec": timeout_sec,
+        "ttsModel": tts_model,
+        "ttsDevice": tts_device,
+        "ttsThreads": tts_threads,
+        "ttsIdleSeconds": tts_idle,
+        "ttsVoice": merged["ttsVoice"].strip(),
+        "ttsLanguage": merged["ttsLanguage"].strip(),
+        "ttsSpeed": round(float(tts_speed), 2),
     }
 
 
@@ -122,7 +161,7 @@ def _to_toml(settings: dict) -> str:
         val = settings[api_key]
         if isinstance(val, bool):
             encoded = "true" if val else "false"
-        elif isinstance(val, int):
+        elif isinstance(val, (int, float)):
             encoded = str(val)
         else:
             escaped = str(val).replace("\\", "\\\\").replace('"', '\\"')

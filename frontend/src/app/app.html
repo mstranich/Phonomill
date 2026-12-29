@@ -41,7 +41,22 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 5h16M4 10h10M4 15h16M4 20h8" />
           </svg>
-          <span>Editor</span>
+          <span>STT Editor</span>
+        </a>
+      </div>
+      <div class="nav-slot">
+        <span class="leds">
+          <i
+            class="led"
+            [class.on]="ttsGenerating()"
+            [title]="ttsGenerating() ? 'Speech generation in progress' : 'TTS idle'"
+          ></i>
+        </span>
+        <a routerLink="/tts" routerLinkActive="current" (click)="closeMenu()">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9v6h4l5 4V5L8 9H4zm13.5 3a4.5 4.5 0 0 0-2.5-4.03v8.06A4.5 4.5 0 0 0 17.5 12z" />
+          </svg>
+          <span>TTS Gen</span>
         </a>
       </div>
       @if (showOnlineNav()) {
