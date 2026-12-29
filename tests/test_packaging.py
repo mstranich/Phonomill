@@ -147,3 +147,51 @@ def test_resolve_openvino_igpu_device_prefers_integrated_gpu():
             return ""
 
     assert tts_strategy.resolve_openvino_igpu_device(_FakeCore()) == "GPU.1"
+
+
+def test_version_and_proactor_reset_filter():
+    from types import SimpleNamespace
+
+    import phonomill
+    from phonomill import app as app_mod
+
+    assert phonomill.__version__ == "0.2.1"
+
+    forwarded = []
+
+    class _FakeLoop:
+        def __init__(self):
+            self.handler = None
+
+        def get_exception_handler(self):
+            return self.handler
+
+        def set_exception_handler(self, h):
+            self.handler = h
+
+        def default_exception_handler(self, ctx):
+            forwarded.append(ctx)
+
+    def _call_connection_lost():
+        pass
+
+    def _other():
+        pass
+
+    loop = _FakeLoop()
+    app_mod._install_proactor_reset_filter(loop)
+    loop.handler(
+        loop,
+        {
+            "exception": ConnectionResetError(10054, "reset"),
+            "handle": SimpleNamespace(_callback=_call_connection_lost),
+        },
+    )
+    assert forwarded == []
+
+    real_ctx = {
+        "exception": RuntimeError("boom"),
+        "handle": SimpleNamespace(_callback=_other),
+    }
+    loop.handler(loop, real_ctx)
+    assert forwarded == [real_ctx]

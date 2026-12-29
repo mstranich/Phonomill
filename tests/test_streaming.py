@@ -126,3 +126,24 @@ def test_scheduled_chunks_hold_one_job(monkeypatch):
         ws.send_json({"type": "end"})
         assert ws.receive_json()["type"] == "done"
     assert len(blocks) == 2
+
+
+def test_capped_or_looped_segment_does_not_abort_stream(monkeypatch):
+    def infer(opts, audio, emit):
+        return {
+            "text": "Partial trimmed.",
+            "timing": {},
+            "looped": True,
+            "capped": True,
+            "words": [{"text": "Partial", "start": 0, "end": 0.2}],
+        }
+
+    monkeypatch.setattr(app, "infer", infer)
+    with client.websocket_connect(PATH) as ws:
+        begin(ws, input="chunks")
+        ws.send_bytes(np.full(2 * RATE, 0.1, "<f4").tobytes())
+        event = ws.receive_json()
+        assert event["type"] == "final"
+        assert event["text"] == "Partial trimmed."
+        ws.send_json({"type": "end"})
+        assert ws.receive_json()["type"] == "done"

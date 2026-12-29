@@ -485,7 +485,7 @@ class RealtimeSession:
             async def run(block: np.ndarray):
                 return await run_in_threadpool(self.infer, opts, block, None)
 
-            async for _pos, _end, result in recognize(0, audio, run):
+            async for _pos, _end, result in recognize(0, audio, run, strict=False):
                 language = language or result.get("language")
                 texts.append(result["text"])
             transcript = _join_texts(texts, language)
@@ -531,7 +531,7 @@ class RealtimeSession:
             async def run(block: np.ndarray):
                 return await run_in_threadpool(self.infer, opts, block, None)
 
-            async for _pos, _end, result in recognize(0, audio, run):
+            async for _pos, _end, result in recognize(0, audio, run, strict=False):
                 language = language or result.get("language")
                 texts.append(result["text"])
             text = _join_texts(texts, language)

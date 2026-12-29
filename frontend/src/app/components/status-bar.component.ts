@@ -1,5 +1,5 @@
 import { A11yModule } from '@angular/cdk/a11y';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -157,13 +157,30 @@ import { TtsClientService, TtsModelMeta } from '../services/tts-client.service';
 
           @if (ttsDialogError()) {
             <div class="card pad alert" role="alert">
-              <b class="err">{{ ttsDialogError() }}</b>
+              <b class="err">{{ ttsErrorHeadline() }}</b>
               <br />
-              <small>Your choices are still here. Free some memory and try again, or use the CPU.</small>
+              <small>{{ ttsErrorHint() }}</small>
             </div>
           }
 
-          <fieldset [disabled]="ttsDialogBusy()">
+          @if (activeTtsDownload(); as dl) {
+            <div class="card pad" style="display: grid; gap: 8px">
+              <b>Downloading {{ ttsModelLabel(dl.key) }}</b>
+              <div
+                class="bar"
+                role="progressbar"
+                [attr.aria-valuenow]="dl.pct"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-label="Progress"
+              >
+                <i [style.width.%]="dl.pct"></i>
+              </div>
+              <small>{{ dl.gotLabel }} of {{ dl.totalLabel }}.</small>
+            </div>
+          }
+
+          <fieldset [disabled]="ttsDialogBusy() || !!activeTtsDownload()">
             <legend>Model</legend>
             @for (m of ttsModelList(); track m.key) {
               <label class="opt">
@@ -177,7 +194,7 @@ import { TtsClientService, TtsModelMeta } from '../services/tts-client.service';
             }
           </fieldset>
 
-          <fieldset [disabled]="ttsDialogBusy()">
+          <fieldset [disabled]="ttsDialogBusy() || !!activeTtsDownload()">
             <legend>Run on</legend>
             <label class="opt">
               <input type="radio" name="td" value="cpu" [(ngModel)]="ttsDeviceDraft" />
@@ -458,7 +475,60 @@ export class StatusBarComponent implements OnInit, OnDestroy {
     }
   }
 
+  protected readonly activeTtsDownload = computed(() => {
+    const prog = this.packages.progress();
+    for (const m of this.ttsModelList()) {
+      const p = prog[m.key];
+      if (p) {
+        const pct = p.total > 0 ? Math.min(100, Math.round((p.got / p.total) * 100)) : 0;
+        const unit = p.total >= 1024 ** 3 ? 1024 ** 3 : 1024 ** 2;
+        const suffix = p.total >= 1024 ** 3 ? 'GB' : 'MB';
+        return {
+          key: m.key,
+          pct,
+          gotLabel: `${(p.got / unit).toFixed(p.total >= 1024 ** 3 ? 2 : 0)}`,
+          totalLabel: `${(p.total / unit).toFixed(p.total >= 1024 ** 3 ? 2 : 0)} ${suffix}`,
+        };
+      }
+    }
+    return null;
+  });
+
+  protected readonly ttsErrorHeadline = computed(() => {
+    const err = this.ttsDialogError() ?? '';
+    if (/memory|vram|oom|alloc/i.test(err)) {
+      return this.ttsDeviceDraft === 'cuda'
+        ? 'The GPU ran out of memory'
+        : 'Not enough memory to load model';
+    }
+    if (/not installed|missing.*file|filenotfound/i.test(err)) {
+      return 'Model files are not installed';
+    }
+    return err || 'Could not load speech model';
+  });
+
+  protected readonly ttsErrorHint = computed(() => {
+    const err = this.ttsDialogError() ?? '';
+    if (/memory|vram|oom|alloc/i.test(err)) {
+      return this.ttsDeviceDraft === 'cuda'
+        ? 'Your choices are still here. Free some VRAM and try again, or switch to CPU.'
+        : 'Your choices are still here. Close other apps to free RAM or choose a smaller model.';
+    }
+    if (/not installed|missing.*file|filenotfound/i.test(err)) {
+      return 'Download the model first from Settings → Manage models, or try Apply & Load again.';
+    }
+    if (/download|network|fetch/i.test(err)) {
+      return 'Check your network connection and try again.';
+    }
+    return 'Your choices are still here. Check your device settings or Manage models and try again.';
+  });
+
+  protected ttsModelLabel(key: string): string {
+    return this.tts.status()?.models?.[key]?.name || key;
+  }
+
   protected ttsModelSide(key: string): string {
+    if (this.packages.progress()[key]) return 'Downloading';
     const entry = this.packages.inventory()?.[key];
     const bytes = entry?.size ?? 0;
     const sizeLabel =
@@ -470,7 +540,7 @@ export class StatusBarComponent implements OnInit, OnDestroy {
     if (entry && entry.size > 0 && entry.have === entry.size) {
       return sizeLabel ? `${sizeLabel}, installed` : 'installed';
     }
-    return sizeLabel || 'Not installed';
+    return sizeLabel ? `${sizeLabel} to download` : 'Not installed';
   }
 
   protected ttsRunningSummary(): string {
@@ -490,6 +560,7 @@ export class StatusBarComponent implements OnInit, OnDestroy {
     if (st?.model) this.ttsModelDraft = st.model;
     if (st?.device) this.ttsDeviceDraft = st.device;
     void this.tts.refresh();
+    void this.packages.refresh();
     this.ttsDialogOpen.set(true);
     const dlg = this.ttsDlgRef?.nativeElement;
     if (dlg && !dlg.open) dlg.showModal();
@@ -520,6 +591,14 @@ export class StatusBarComponent implements OnInit, OnDestroy {
         ? Math.max(1, Math.min(1440, Math.round(Number(this.ttsIdleMinutes) || 10))) * 60
         : Number(this.ttsIdleMode) || 0;
     try {
+      const info = this.packages.inventory()?.[this.ttsModelDraft];
+      if (info && info.size > 0 && info.have < info.size) {
+        const ok = await this.packages.download(this.ttsModelDraft);
+        if (!ok) {
+          this.ttsDialogError.set(this.packages.error() || 'Could not download speech model.');
+          return;
+        }
+      }
       await firstValueFrom(
         this.http.put(
           '/api/settings',
@@ -534,10 +613,25 @@ export class StatusBarComponent implements OnInit, OnDestroy {
       await this.tts.load(this.ttsModelDraft, this.ttsDeviceDraft);
       this.closeTtsDialog();
     } catch (err: unknown) {
-      this.ttsDialogError.set(err instanceof Error ? err.message : String(err));
+      this.ttsDialogError.set(this.formatTtsError(err));
     } finally {
       this.ttsDialogBusy.set(false);
     }
+  }
+
+  private formatTtsError(err: unknown): string {
+    if (err instanceof HttpErrorResponse) {
+      const body = err.error;
+      if (typeof body === 'string' && body.trim()) return body;
+      if (body && typeof body === 'object') {
+        const msg =
+          (body as { detail?: unknown; error?: { message?: unknown } }).detail ??
+          (body as { error?: { message?: unknown } }).error?.message;
+        if (typeof msg === 'string' && msg.trim()) return msg;
+      }
+      return err.message || `Request failed (${err.status})`;
+    }
+    return err instanceof Error ? err.message : String(err);
   }
 
   protected async unloadTts(): Promise<void> {
@@ -547,7 +641,7 @@ export class StatusBarComponent implements OnInit, OnDestroy {
       await this.tts.unload();
       this.closeTtsDialog();
     } catch (err: unknown) {
-      this.ttsDialogError.set(err instanceof Error ? err.message : String(err));
+      this.ttsDialogError.set(this.formatTtsError(err));
     } finally {
       this.ttsDialogBusy.set(false);
     }

@@ -203,4 +203,28 @@ describe('MediaSessionService', () => {
     expect(service.turns().length).toBe(2);
     expect(service.turns()[1].words.map((w) => w.text)).toEqual(['after', 'more']);
   });
+
+  it('keeps words and turns sorted chronologically when appendWords arrives out of order', () => {
+    service.appendWords([
+      { text: 'first', start: 10, end: 11, speaker: 0 },
+      { text: 'third', start: 30, end: 31, speaker: 1 },
+    ]);
+    service.appendWords([{ text: 'second', start: 20, end: 21, speaker: 2 }]);
+
+    expect(service.words().map((w) => w.text)).toEqual(['first', 'second', 'third']);
+    expect(service.words().map((w) => w.id)).toEqual([0, 1, 2]);
+    expect(service.turns().map((t) => t.start)).toEqual([10, 20, 30]);
+  });
+
+  it('does not generate duplicate Speaker N labels after merging speakers', () => {
+    service.ensureSpeakerCount(5);
+    service.mergeSpeakers(1, 0); // removes Speaker 2; length 4, contains Speaker 5
+    expect(service.speakers()).toEqual(['Speaker 1', 'Speaker 3', 'Speaker 4', 'Speaker 5']);
+
+    service.ensureSpeakerCount(5);
+    const names = service.speakers();
+    expect(names.length).toBe(5);
+    expect(new Set(names.map((s) => s.toLowerCase())).size).toBe(names.length);
+    expect(names[4]).toBe('Speaker 6');
+  });
 });

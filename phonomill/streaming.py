@@ -161,7 +161,7 @@ async def process(ws, queue, opts, infer):
             callback = emit if chunk and opts.get("partial", True) else None
             return await run_in_threadpool(infer, opts, block, callback)
 
-        async for pos, _, result in recognize(offset, audio, run):
+        async for pos, _, result in recognize(offset, audio, run, strict=False):
             language = language or result.get("language")
             texts.append(result["text"])
             for k, v in result["timing"].items():

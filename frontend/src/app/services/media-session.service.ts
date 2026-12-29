@@ -474,8 +474,13 @@ export class MediaSessionService {
     if (count <= this.speakers().length) return;
     this.speakers.update((cur) => {
       const next = [...cur];
+      let n = next.length + 1;
       while (next.length < count) {
-        next.push(`Speaker ${next.length + 1}`);
+        while (next.some((s) => s.trim().toLowerCase() === `speaker ${n}`)) {
+          n++;
+        }
+        next.push(`Speaker ${n}`);
+        n++;
       }
       return next;
     });
@@ -851,7 +856,13 @@ export class MediaSessionService {
         added[0].paragraphBreak = true;
         this.pendingTurnBreak = false;
       }
-      return added.length > 0 ? [...existing, ...added] : existing;
+      if (added.length === 0) return existing;
+      if (existing.length > 0 && added[0].start < existing[existing.length - 1].start) {
+        return [...existing, ...added]
+          .sort((a, b) => a.start - b.start)
+          .map((w, idx) => ({ ...w, id: idx }));
+      }
+      return [...existing, ...added];
     });
     if (maxEnd > this.duration()) {
       this.duration.set(maxEnd);

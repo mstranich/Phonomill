@@ -174,7 +174,7 @@ def repeating(text):
     )
 
 
-async def recognize(offset, audio, run, disconnected=None):
+async def recognize(offset, audio, run, disconnected=None, *, strict=True):
     """Retry failed windows in temporal order for both HTTP and WebSocket."""
     pending = [(offset, audio, 0)]
     while pending:
@@ -190,7 +190,7 @@ async def recognize(offset, audio, run, disconnected=None):
                 pending.append((offset + cut, audio[cut:], depth + 1))
                 pending.append((offset, audio[:cut], depth + 1))
                 continue
-            if result["capped"] or result["looped"]:
+            if strict and (result["capped"] or result["looped"]):
                 raise RequestError("Decoder could not complete a segment.", 422)
         yield offset, audio, result
 

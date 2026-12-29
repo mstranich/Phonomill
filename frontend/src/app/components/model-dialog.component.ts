@@ -27,9 +27,7 @@ import { PackageClient } from '../services/package-client.service';
             <div class="card pad alert" role="alert">
               <b class="err">{{ errorHeadline() }}</b>
               <br />
-              <small>
-                Your choices are still here. Free some memory and try again, or use the CPU.
-              </small>
+              <small>{{ errorHint() }}</small>
             </div>
           }
 
@@ -227,8 +225,22 @@ export class ModelDialogComponent {
 
   protected readonly errorHeadline = computed(() => {
     const err = this.engine.error() ?? '';
-    if (/memory|vram|oom/i.test(err)) return 'The GPU ran out of memory';
+    if (/memory|vram|oom/i.test(err)) {
+      return this.draftDevice === 'cuda'
+        ? 'The GPU ran out of memory'
+        : 'Not enough memory to load model';
+    }
     return err || 'Could not load speech model';
+  });
+
+  protected readonly errorHint = computed(() => {
+    const err = this.engine.error() ?? '';
+    if (/memory|vram|oom/i.test(err)) {
+      return this.draftDevice === 'cuda'
+        ? 'Your choices are still here. Free some VRAM and try again, or switch to CPU.'
+        : 'Your choices are still here. Close other apps to free RAM or choose a smaller model.';
+    }
+    return 'Your choices are still here. Check your device settings or Manage models and try again.';
   });
 
   protected readonly runningSummary = computed(() => {

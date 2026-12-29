@@ -46,8 +46,29 @@ from .tts import decode_wav_mono
 from .tts_runtime import TtsRuntime
 
 
+def _install_proactor_reset_filter(loop: asyncio.AbstractEventLoop) -> None:
+    """Ignore benign WinError 10054 raised by CPython's Proactor _call_connection_lost callback."""
+    previous = loop.get_exception_handler()
+
+    def handler(current_loop: asyncio.AbstractEventLoop, context: dict) -> None:
+        exc = context.get("exception")
+        handle = context.get("handle")
+        if isinstance(exc, ConnectionResetError) and handle is not None:
+            callback = getattr(handle, "_callback", None)
+            if getattr(callback, "__name__", "") == "_call_connection_lost":
+                return
+        if previous is not None:
+            previous(current_loop, context)
+        else:
+            current_loop.default_exception_handler(context)
+
+    loop.set_exception_handler(handler)
+
+
 @asynccontextmanager
 async def lifespan(app):
+    if os.name == "nt":
+        _install_proactor_reset_filter(asyncio.get_running_loop())
     batch.queue.attach(runtime, lock=_PROJECT_LOCK)
     watch.watcher.attach(batch.queue)
     try:

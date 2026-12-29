@@ -104,6 +104,9 @@ export class SpeechSessionService {
   private liveBaseOffsetSec = 0;
   private liveBaseElapsedSec = 0;
   private pausing = false;
+  private liveDiarizeChain: Promise<void> = Promise.resolve();
+  private liveReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveReconnectAttempts = 0;
 
   private canDiarize(): boolean {
     if (!this.session.speakersEnabled()) return false;
@@ -335,6 +338,8 @@ export class SpeechSessionService {
     this.liveBaseOffsetSec = 0;
     this.liveBaseElapsedSec = 0;
     this.pausing = false;
+    this.liveDiarizeChain = Promise.resolve();
+    this.liveReconnectAttempts = 0;
     this.liveDiarizer = this.canDiarize()
       ? new Diarizer(
           (slice) => this.langClient.embedVoice(slice),
@@ -360,6 +365,8 @@ export class SpeechSessionService {
     this.pausing = false;
     this.liveBaseOffsetSec = this.liveSamplesCount / TARGET_RATE;
     this.liveBaseElapsedSec = Math.max(this.elapsedSeconds(), Math.floor(this.liveBaseOffsetSec));
+    this.liveDiarizeChain = Promise.resolve();
+    this.liveReconnectAttempts = 0;
     this.finalizePromise = new Promise<void>((resolve) => {
       this.resolveFinalize = resolve;
     });
@@ -419,57 +426,8 @@ export class SpeechSessionService {
     });
 
     try {
-      const ws = await this.openSocket();
-      if (seq !== this.jobSeq || this.cancelled) {
-        ws.close();
-        this.cleanupCapture();
-        return;
-      }
-      this.socket = ws;
-
-      ws.onmessage = (ev) => {
-        if (seq !== this.jobSeq) return;
-        try {
-          const msg = JSON.parse(String(ev.data)) as ServerEvent;
-          this.handleLiveEvent(msg);
-        } catch {
-          // ignore malformed event
-        }
-      };
-      ws.onerror = () => {
-        if (seq === this.jobSeq) this.error.set('Live WebSocket connection error.');
-      };
-      ws.onclose = () => {
-        if (
-          seq === this.jobSeq &&
-          (this.state() === 'recording' || this.state() === 'finalizing')
-        ) {
-          if (this.pausing) {
-            void this.finishPause();
-          } else {
-            void this.finalizeLiveRecording(false);
-          }
-        }
-      };
-
-      const lang = this.session.language();
-      const style = this.session.style();
-      ws.send(
-        JSON.stringify({
-          type: 'start',
-          model: opts.model,
-          gpu: opts.gpu,
-          half: opts.half,
-          decoderGpu: opts.decoderGpu,
-          language: lang === 'auto' ? null : lang,
-          input: 'live',
-          mode: style,
-          timestamps: true,
-          partial: true,
-        }),
-      );
-
-      this.beginAudioStreaming(stream, ws);
+      await this.openLiveSocket(seq);
+      this.beginAudioStreaming(stream);
       this.state.set('recording');
       this.engine.rightNotice.set('');
       void this.refreshAudioInputs();
@@ -540,7 +498,7 @@ export class SpeechSessionService {
         await this.finalizePromise;
       }
     } else {
-      await this.finalizeLiveRecording(true);
+      await this.finalizeLiveRecording(!this.session.isPartial());
     }
   }
 
@@ -591,6 +549,7 @@ export class SpeechSessionService {
       }
     } else if (msg.type === 'final') {
       this.tentativeText.set('');
+      this.liveReconnectAttempts = 0;
       const words = this.extractWords(msg, this.liveBaseOffsetSec);
       const docId = this.activeDocId;
       const diarizer = this.liveDiarizer;
@@ -606,18 +565,25 @@ export class SpeechSessionService {
           liveUpdateSec: msg.latencyMs / 1000,
         });
       }
-      if (diarizer && words.length > 0) {
-        void diarizer
-          .labelWords(words, (t0, t1) => this.sliceLiveAudio(t0, t1))
-          .then(() => {
-            if (this.session.documentId() === docId) {
-              this.session.ensureSpeakerCount(diarizer.speakerCount());
-              this.session.appendWordsForDocument(docId, words);
+      this.liveDiarizeChain = this.liveDiarizeChain
+        .catch(() => undefined)
+        .then(async () => {
+          if (diarizer && words.length > 0) {
+            try {
+              await diarizer.labelWords(words, (t0, t1) => this.sliceLiveAudio(t0, t1));
+            } catch {
+              // keep default speaker on embedding failure
             }
-          });
-      } else {
-        this.session.appendWordsForDocument(docId, words);
-      }
+          }
+          if (this.session.documentId() === docId) {
+            if (diarizer) {
+              this.session.ensureSpeakerCount(diarizer.speakerCount());
+            }
+            this.session.appendWordsForDocument(docId, words);
+          }
+        });
+    } else if (msg.type === 'ready') {
+      this.liveReconnectAttempts = 0;
     } else if (msg.type === 'error') {
       this.error.set(msg.message ?? 'Live transcription error');
     } else if (msg.type === 'done' || msg.type === 'cancelled') {
@@ -635,6 +601,7 @@ export class SpeechSessionService {
     this.tentativeText.set('');
     this.cleanupCapture();
     this.cleanupSocket();
+    await this.liveDiarizeChain.catch(() => undefined);
 
     let wavBlob: Blob | undefined;
     if (this.livePcmChunks.length > 0) {
@@ -686,6 +653,7 @@ export class SpeechSessionService {
     this.tentativeText.set('');
     this.cleanupCapture();
     this.cleanupSocket();
+    await this.liveDiarizeChain.catch(() => undefined);
 
     let wavBlob: Blob | undefined;
     if (this.livePcmChunks.length > 0) {
@@ -733,7 +701,92 @@ export class SpeechSessionService {
     done?.();
   }
 
-  private beginAudioStreaming(stream: MediaStream, ws: WebSocket): void {
+  private async openLiveSocket(seq: number): Promise<void> {
+    const opts = this.engine.activeSpeechOptions();
+    const ws = await this.openSocket();
+    if (seq !== this.jobSeq || this.cancelled) {
+      ws.close();
+      return;
+    }
+    this.socket = ws;
+
+    ws.onmessage = (ev) => {
+      if (seq !== this.jobSeq) return;
+      try {
+        const msg = JSON.parse(String(ev.data)) as ServerEvent;
+        this.handleLiveEvent(msg);
+      } catch {
+        // ignore malformed event
+      }
+    };
+    ws.onerror = () => {
+      // handled in onclose without stopping live audio capture
+    };
+    ws.onclose = () => {
+      if (this.socket === ws) {
+        this.socket = null;
+      }
+      if (seq !== this.jobSeq || this.cancelled) return;
+      if (this.state() === 'finalizing') {
+        if (this.pausing) {
+          void this.finishPause();
+        } else {
+          void this.finalizeLiveRecording(false);
+        }
+        return;
+      }
+      if (this.state() === 'recording') {
+        // Keep recording audio locally even if the transcription socket drops.
+        this.liveBaseOffsetSec = this.liveSamplesCount / TARGET_RATE;
+        this.session.markTurnBreak();
+        this.scheduleLiveReconnect(seq);
+      }
+    };
+
+    const lang = this.session.language();
+    const style = this.session.style();
+    ws.send(
+      JSON.stringify({
+        type: 'start',
+        model: opts.model,
+        gpu: opts.gpu,
+        half: opts.half,
+        decoderGpu: opts.decoderGpu,
+        language: lang === 'auto' ? null : lang,
+        input: 'live',
+        mode: style,
+        timestamps: true,
+        partial: true,
+      }),
+    );
+  }
+
+  private scheduleLiveReconnect(seq: number): void {
+    if (this.liveReconnectTimer) {
+      clearTimeout(this.liveReconnectTimer);
+      this.liveReconnectTimer = null;
+    }
+    if (this.liveReconnectAttempts >= 3) {
+      this.session.isPartial.set(true);
+      this.error.set(
+        'Live transcription disconnected. Audio recording is still running — click Stop when finished.',
+      );
+      return;
+    }
+    const attempt = ++this.liveReconnectAttempts;
+    const delayMs = 1500 * attempt;
+    this.liveReconnectTimer = setTimeout(() => {
+      this.liveReconnectTimer = null;
+      if (seq !== this.jobSeq || this.cancelled || this.state() !== 'recording') return;
+      void this.openLiveSocket(seq).catch(() => {
+        if (seq === this.jobSeq && !this.cancelled && this.state() === 'recording') {
+          this.scheduleLiveReconnect(seq);
+        }
+      });
+    }, delayMs);
+  }
+
+  private beginAudioStreaming(stream: MediaStream): void {
     const ctx = new AudioContext();
     this.audioCtx = ctx;
     const src = ctx.createMediaStreamSource(stream);
@@ -743,7 +796,7 @@ export class SpeechSessionService {
     const ratio = ctx.sampleRate / TARGET_RATE;
 
     proc.onaudioprocess = (event) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
+      if (this.state() !== 'recording') return;
       const input = event.inputBuffer.getChannelData(0);
       let sum = 0;
       for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
@@ -762,8 +815,9 @@ export class SpeechSessionService {
       }
       this.livePcmChunks.push(resampled);
       this.liveSamplesCount += resampled.length;
+      const ws = this.socket;
       // Backpressure protection: skip live frame if socket buffer exceeds 256 KB
-      if (ws.bufferedAmount <= 256 * 1024) {
+      if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount <= 256 * 1024) {
         ws.send(resampled.buffer);
       }
     };
@@ -1011,6 +1065,10 @@ export class SpeechSessionService {
   }
 
   private cleanupCapture(): void {
+    if (this.liveReconnectTimer) {
+      clearTimeout(this.liveReconnectTimer);
+      this.liveReconnectTimer = null;
+    }
     if (this.elapsedTimer) {
       clearInterval(this.elapsedTimer);
       this.elapsedTimer = null;
